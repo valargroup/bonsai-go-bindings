@@ -20,7 +20,7 @@ import (
 )
 
 // abiVersion is the ABI this package was written against.
-const abiVersion = 1
+const abiVersion = 2
 
 // ErrABIMismatch reports that the header or the linked library has another ABI version
 // than this package. Every call returns it until the versions match.
@@ -164,8 +164,8 @@ func (h *handle) close() {
 	}
 }
 
-// Version returns the library's version: the crate version, the commit and the Bonsai
-// revision.
+// Version returns the library's version: the crate version, the commit and the version
+// of each upstream crate.
 func Version() (string, error) {
 	var b C.vb_buffer
 	if err := call(func() C.int32_t { return C.vb_version(&b) }); err != nil {

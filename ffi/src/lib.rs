@@ -1,5 +1,5 @@
 //! The C ABI that this repository's language bindings call. `include/valar_bindings.h`
-//! declares it.
+//! declares it. `make gen` writes the header from this crate with cbindgen.
 //!
 //! Every entry point follows the same conventions:
 //!
@@ -34,11 +34,14 @@ mod bonsai;
 mod testing;
 mod threshold;
 mod tx;
+mod upstream;
 mod withdrawal;
 mod zip48;
 
+pub(crate) use upstream::BONSAI_REVISION;
+
 /// The version of this ABI. A binding refuses a library whose version differs.
-pub const VB_ABI_VERSION: u32 = 1;
+pub const VB_ABI_VERSION: u32 = 2;
 
 /// The call succeeded.
 pub const VB_OK: i32 = 0;
@@ -50,8 +53,20 @@ pub const VB_ERR_PANIC: i32 = -2;
 /// funding transactions. The message names the rule.
 pub const VB_ERR_REFUSED: i32 = -3;
 
-/// The Bonsai revision that every key of this library belongs to. `Cargo.toml` pins it.
-pub(crate) const BONSAI_REVISION: &str = "zpq-blake2-160 0.4.0";
+/// The bytes of a Bonsai public key.
+pub const VB_PUBLIC_KEY_BYTES: usize = 40;
+/// The bytes of a Bonsai signature.
+pub const VB_SIGNATURE_BYTES: usize = 7812;
+/// The bytes a Bonsai key is built from: the 40-byte secret, then the 20-byte public seed.
+pub const VB_KEY_MATERIAL_BYTES: usize = 60;
+
+// The header states the sizes as numbers, so check them against Bonsai's.
+const _: () = {
+    assert!(VB_PUBLIC_KEY_BYTES == zpq_blake2_160::PUBLIC_KEY_BYTES);
+    assert!(VB_PUBLIC_KEY_BYTES == zakura_pq_keys::PQ_PUBLIC_KEY_BYTES);
+    assert!(VB_SIGNATURE_BYTES == zpq_blake2_160::SIGNATURE_BYTES);
+    assert!(VB_KEY_MATERIAL_BYTES == 3 * zpq_blake2_160::params::N);
+};
 
 /// A byte buffer that Rust allocated and the caller frees with [`vb_buffer_free`].
 #[repr(C)]
@@ -167,6 +182,19 @@ pub(crate) unsafe fn input_mut<'a>(
     Ok(unsafe { std::slice::from_raw_parts_mut(ptr, len) })
 }
 
+/// Borrows the `N` bytes at `ptr` for writing, such as to wipe them.
+///
+/// # Safety
+///
+/// `ptr` must be null or point to `N` writable bytes that nothing else accesses for `'a`.
+pub(crate) unsafe fn fixed_mut<'a, const N: usize>(
+    ptr: *mut [u8; N],
+    name: &str,
+) -> Result<&'a mut [u8; N], Error> {
+    // SAFETY: the caller guarantees `N` exclusively accessible bytes at a non-null `ptr`.
+    unsafe { ptr.as_mut() }.ok_or_else(|| Error::invalid_argument(format!("{name} is null")))
+}
+
 /// Reads `count` byte strings: `lens[i]` bytes each, one after another at `data`.
 ///
 /// # Safety
@@ -246,13 +274,13 @@ pub(crate) unsafe fn write<T>(out: *mut T, value: T) -> Result<(), Error> {
 ///
 /// # Safety
 ///
-/// `out` must be null or point to `N` writable bytes.
+/// As for [`write`].
 pub(crate) unsafe fn write_fixed<const N: usize>(
-    out: *mut u8,
+    out: *mut [u8; N],
     value: &[u8; N],
 ) -> Result<(), Error> {
-    // SAFETY: the caller upholds `write`'s contract for `[u8; N]`.
-    unsafe { write(out.cast::<[u8; N]>(), *value) }
+    // SAFETY: the caller upholds `write`'s contract.
+    unsafe { write(out, *value) }
 }
 
 /// Writes `bytes` to `out` as a library buffer.
@@ -393,7 +421,8 @@ pub unsafe extern "C" fn vb_buffer_free(buffer: VbBuffer) {
 }
 
 /// Writes the library's version to `out`: the crate version, the commit it was built
-/// from, and the Bonsai revision, as `valar-bindings <version> (<commit>; <revision>)`.
+/// from, and the version of each upstream crate, as
+/// `valar-bindings <version> (<commit>; <crate> <version>, ...)`.
 ///
 /// # Safety
 ///
@@ -401,12 +430,17 @@ pub unsafe extern "C" fn vb_buffer_free(buffer: VbBuffer) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vb_version(out: *mut VbBuffer) -> i32 {
     guard(|| {
+        let upstream: Vec<String> = upstream::UPSTREAM
+            .iter()
+            .map(|(name, version)| format!("{name} {version}"))
+            .collect();
         let version = format!(
-            "valar-bindings {} ({}; {BONSAI_REVISION})",
+            "valar-bindings {} ({}; {})",
             env!("CARGO_PKG_VERSION"),
             option_env!("VB_COMMIT")
                 .filter(|commit| !commit.is_empty())
                 .unwrap_or("unknown commit"),
+            upstream.join(", "),
         );
         // SAFETY: the caller guarantees `out` is null or writable.
         unsafe { write_buffer(out, version.into_bytes()) }
@@ -415,7 +449,6 @@ pub unsafe extern "C" fn vb_version(out: *mut VbBuffer) -> i32 {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::collections::BTreeSet;
     use std::ffi::CStr;
 
     use super::*;
@@ -452,7 +485,8 @@ pub(crate) mod tests {
         assert_eq!(last_error(), "");
         let version = String::from_utf8(take(out)).unwrap();
         assert!(version.starts_with("valar-bindings 0.1.0 ("), "{version}");
-        assert!(version.ends_with("; zpq-blake2-160 0.4.0)"), "{version}");
+        assert!(version.contains("zakura-pczt 0.2.0-rc.3"), "{version}");
+        assert!(version.ends_with(", zpq-blake2-160 0.4.0)"), "{version}");
     }
 
     #[test]
@@ -484,47 +518,5 @@ pub(crate) mod tests {
         // SAFETY: `data` holds the 6 bytes that `lens` sums to.
         let items = unsafe { inputs(data.as_ptr(), lens.as_ptr(), 3, "items") }.unwrap();
         assert_eq!(items, [&b"a"[..], b"", b"bcdef"]);
-    }
-
-    /// Every function the header declares is defined, and every exported function is
-    /// declared, with the same ABI version and return codes.
-    #[test]
-    fn the_header_matches_the_crate() {
-        let header = include_str!("../include/valar_bindings.h");
-        let declared: BTreeSet<&str> = header
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .filter(|word| word.starts_with("vb_") && header.contains(&format!("{word}(")))
-            .collect();
-        let sources = [
-            include_str!("lib.rs"),
-            include_str!("bonsai.rs"),
-            include_str!("threshold.rs"),
-            include_str!("tx.rs"),
-            include_str!("withdrawal.rs"),
-            include_str!("testing.rs"),
-        ];
-        let defined: BTreeSet<&str> = sources
-            .iter()
-            .flat_map(|source| source.split("extern \"C\" fn ").skip(1))
-            .map(|rest| rest.split('(').next().unwrap())
-            .collect();
-        assert_eq!(declared, defined);
-        assert!(header.contains(&format!("#define VB_ABI_VERSION {VB_ABI_VERSION}\n")));
-        for (name, code) in [
-            ("VB_OK", VB_OK),
-            ("VB_ERR_INVALID_ARGUMENT", VB_ERR_INVALID_ARGUMENT),
-            ("VB_ERR_PANIC", VB_ERR_PANIC),
-            ("VB_ERR_REFUSED", VB_ERR_REFUSED),
-        ] {
-            let value = if code < 0 {
-                format!("({code})")
-            } else {
-                code.to_string()
-            };
-            assert!(
-                header.contains(&format!("#define {name} {value}\n")),
-                "{name}"
-            );
-        }
     }
 }

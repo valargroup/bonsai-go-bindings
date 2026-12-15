@@ -272,7 +272,7 @@ pub unsafe extern "C" fn vb_seed_export(seed: *const VbSeed, out: *mut VbBuffer)
 /// `seed` must be null or a live seed handle. `out` must be null or point to 32 writable
 /// bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vb_seed_fingerprint(seed: *const VbSeed, out: *mut u8) -> i32 {
+pub unsafe extern "C" fn vb_seed_fingerprint(seed: *const VbSeed, out: *mut [u8; 32]) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees a live handle and 32 writable bytes.
         unsafe { write_fixed(out, &handle(seed, "seed")?.0.fingerprint()) }
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn vb_policy_encode(policy: *const VbPolicy, out: *mut VbB
 /// `policy` must be null or a live policy handle. `out` must be null or point to 32
 /// writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vb_policy_hash(policy: *const VbPolicy, out: *mut u8) -> i32 {
+pub unsafe extern "C" fn vb_policy_hash(policy: *const VbPolicy, out: *mut [u8; 32]) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees a live handle.
         let policy = unsafe { handle(policy, "policy") }?;
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn vb_policy_body(
 pub unsafe extern "C" fn vb_policy_commitment(
     policy: *const VbPolicy,
     index: u32,
-    out: *mut u8,
+    out: *mut [u8; 32],
 ) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees a live handle.
@@ -789,7 +789,7 @@ pub unsafe extern "C" fn vb_address_parse(
     address: *const u8,
     len: usize,
     scheme: *mut u8,
-    commitment: *mut u8,
+    commitment: *mut [u8; 32],
 ) -> i32 {
     guard(|| {
         let network = Network::from_code(network)?;

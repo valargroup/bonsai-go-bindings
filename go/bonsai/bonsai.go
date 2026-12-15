@@ -32,8 +32,8 @@ var (
 // Store it with every key.
 func Revision() (string, error) { return ffi.BonsaiRevision() }
 
-// LibraryVersion names the linked library: its version, its commit and the Bonsai
-// revision.
+// LibraryVersion names the linked library: its version, its commit and the version of
+// each upstream crate, the Bonsai revision among them.
 func LibraryVersion() (string, error) { return ffi.Version() }
 
 // Mode is a key's mode, which fixes its parameters and signing cost.

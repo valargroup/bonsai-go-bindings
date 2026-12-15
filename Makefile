@@ -35,7 +35,12 @@ release: export AR_$(subst -,_,$(TARGET)) = $(CURDIR)/scripts/zig-ar
 release: export ZIG_TARGET = $(call zig-target,$(TARGET))
 endif
 
-.PHONY: dist dist-testing release test test-rust test-go test-cgocheck test-regtest bench lint clean
+.PHONY: gen dist dist-testing release test test-rust test-go test-cgocheck test-regtest bench lint clean
+
+# vb-gen writes the generated files: the C header and the upstream versions. Run it after
+# changing an entry point or Cargo.lock. Lint fails while a generated file is stale.
+gen:
+	$(CARGO) run --locked -q -p vb-gen
 
 # native-libs(target) lists the system libraries that Rust's standard library needs on
 # target, as `rustc --print native-static-libs` reports them.
@@ -124,6 +129,7 @@ bench: dist dist-testing
 		$(GO) test -count=1 -run '^$$' -bench . -tags vbtesting ./pczt/
 
 lint: dist dist-testing
+	$(CARGO) run --locked -q -p vb-gen -- --check
 	$(CARGO) fmt --check
 	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
 	cd go && test -z "$$(gofmt -l .)"

@@ -30,7 +30,7 @@ type SigningKey struct{ h *handle }
 func NewSigningKey(mode uint8, material *[KeyMaterialBytes]byte) (*SigningKey, error) {
 	var p *C.vb_signing_key
 	err := call(func() C.int32_t {
-		return C.vb_bonsai_key_new(C.uint8_t(mode), (*C.uint8_t)(unsafe.Pointer(&material[0])), &p)
+		return C.vb_bonsai_key_new(C.uint8_t(mode), (*[KeyMaterialBytes]C.uint8_t)(unsafe.Pointer(material)), &p)
 	})
 	if err != nil {
 		return nil, err
@@ -52,7 +52,7 @@ func (k *SigningKey) do(f func(*C.vb_signing_key) C.int32_t) error {
 func (k *SigningKey) PublicKey() ([PublicKeyBytes]byte, error) {
 	var pk [PublicKeyBytes]byte
 	err := k.do(func(p *C.vb_signing_key) C.int32_t {
-		return C.vb_bonsai_key_public_key(p, (*C.uint8_t)(unsafe.Pointer(&pk[0])))
+		return C.vb_bonsai_key_public_key(p, (*[PublicKeyBytes]C.uint8_t)(unsafe.Pointer(&pk)))
 	})
 	return pk, err
 }
@@ -69,7 +69,7 @@ func (k *SigningKey) Sign(message, context []byte) ([]byte, error) {
 	sig := make([]byte, SignatureBytes)
 	err := k.do(func(p *C.vb_signing_key) C.int32_t {
 		return C.vb_bonsai_sign(p, bytesPtr(message), C.size_t(len(message)),
-			bytesPtr(context), C.size_t(len(context)), bytesPtr(sig))
+			bytesPtr(context), C.size_t(len(context)), (*[SignatureBytes]C.uint8_t)(unsafe.Pointer(&sig[0])))
 	})
 	if err != nil {
 		return nil, err

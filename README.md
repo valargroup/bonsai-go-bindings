@@ -13,6 +13,7 @@ They implement no cryptography. One protocol piece is their own for now: `ffi/sr
 | Path | Contents |
 |---|---|
 | `ffi/` | The `valar-bindings` crate: one static library with the whole C ABI, and its header `ffi/include/valar_bindings.h` |
+| `gen/` | `vb-gen`, which writes the generated files |
 | `go/` | The Go module `github.com/valargroup/bindings/go` |
 | `go/internal/ffi/` | The only cgo package |
 | `go/bonsai/` | Bonsai keys, signatures and verification |
@@ -35,6 +36,15 @@ make dist
 export PKG_CONFIG_PATH="$PWD/dist/lib/pkgconfig"
 cd go && go build ./...
 ```
+
+## Generated files
+
+`make gen` runs `vb-gen`, which writes two files:
+
+- `ffi/include/valar_bindings.h`, the C header. cbindgen writes it from `ffi/src` with the settings in `ffi/cbindgen.toml`. Each comment in the header comes from the Rust source.
+- `ffi/src/upstream.rs`, the version of each crate of Bonsai, Common and wallet-libraries that the library depends on, from `Cargo.lock`. `vb_version` reports them, and `vb_bonsai_revision` reports the `zpq-blake2-160` version. `vb-gen` fails if `Cargo.lock` holds two versions of one upstream crate.
+
+Run `make gen` after changing an entry point or `Cargo.lock`, and commit the result. `make lint` and `cargo test` fail while a generated file is stale.
 
 ## Release libraries
 

@@ -19,22 +19,20 @@ type FundingOutput struct {
 // TestingFunding builds a fake v7 funding transaction that pays outputs. It needs a
 // library built with the testing feature, which `make test-go` links.
 func TestingFunding(network uint8, target, nonce uint32, outputs []FundingOutput) ([]byte, [32]byte, error) {
-	commitments := make([]byte, 0, 32*len(outputs))
-	values := make([]C.uint64_t, len(outputs))
+	cOutputs := make([]C.vb_funding_output, len(outputs))
 	for i, output := range outputs {
-		commitments = append(commitments, output.Commitment[:]...)
-		values[i] = C.uint64_t(output.Value)
+		*(*[32]byte)(unsafe.Pointer(&cOutputs[i].commitment)) = output.Commitment
+		cOutputs[i].value = C.uint64_t(output.Value)
 	}
-	var valuesPtr *C.uint64_t
-	if len(values) > 0 {
-		valuesPtr = unsafe.SliceData(values)
+	var outputsPtr *C.vb_funding_output
+	if len(cOutputs) > 0 {
+		outputsPtr = unsafe.SliceData(cOutputs)
 	}
 	var b C.vb_buffer
 	var txid [32]byte
 	err := call(func() C.int32_t {
 		return C.vb_testing_funding(C.uint8_t(network), C.uint32_t(target), C.uint32_t(nonce),
-			bytesPtr(commitments), valuesPtr, C.size_t(len(outputs)), &b,
-			(*C.uint8_t)(unsafe.Pointer(&txid[0])))
+			outputsPtr, C.size_t(len(cOutputs)), &b, (*[32]C.uint8_t)(unsafe.Pointer(&txid)))
 	})
 	if err != nil {
 		return nil, txid, err
