@@ -34,6 +34,15 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual(chosen["tag_name"], "v1.10.0")
         self.assertEqual(unsigned, ["v1.10.1"])
 
+    def test_fetches_a_named_signed_release(self):
+        releases = [signed("v1.10.0"), signed("v1.9.3")]
+        chosen, _ = zakurad.choose(releases, "x86_64", "v1.9.3")
+        self.assertEqual(chosen["tag_name"], "v1.9.3")
+        unsigned = release("v1.10.1", "SHA256SUMS.txt")
+        chosen, missing = zakurad.choose([unsigned], "x86_64", "v1.10.1")
+        self.assertIsNone(chosen)
+        self.assertEqual(missing, ["v1.10.1"])
+
     def test_needs_the_tarball_for_the_arch(self):
         chosen, unsigned = zakurad.choose([signed("v1.10.0")], "aarch64")
         self.assertIsNone(chosen)

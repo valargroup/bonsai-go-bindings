@@ -48,16 +48,23 @@ def tarball(tag, arch):
     return f"zakurad-{tag}-linux-{arch}.tar.gz"
 
 
-def choose(releases, arch):
-    """Returns the newest release with a signature and a tarball for arch, and the tags of
-    the newer releases that lack one of them. `releases` is newest first, as the API lists
-    them."""
+def signed(release, arch):
+    """Reports whether release has SHA256SUMS.txt, its signature and the tarball for arch."""
+    names = {asset["name"] for asset in release.get("assets", [])}
+    return {SUMS, SIGNATURE, tarball(release["tag_name"], arch)} <= names
+
+
+def choose(releases, arch, tag=None):
+    """Returns the newest signed release with a tarball for arch, or the release named tag,
+    and the tags of the newer releases that are not signed. `releases` is newest first, as
+    the API lists them."""
     unsigned = []
     for release in releases:
         if release.get("draft"):
             continue
-        names = {asset["name"] for asset in release.get("assets", [])}
-        if {SUMS, SIGNATURE, tarball(release["tag_name"], arch)} <= names:
+        if tag is not None and release["tag_name"] != tag:
+            continue
+        if signed(release, arch):
             return release, unsigned
         unsigned.append(release["tag_name"])
     return None, unsigned
@@ -122,6 +129,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--arch", default="x86_64", choices=["x86_64", "aarch64"])
     parser.add_argument("--dir", type=Path, help="where to put the downloads and the binary")
+    parser.add_argument("--tag", help="the release to fetch; the default is the newest signed")
     parser.add_argument("--list", action="store_true", help="only print the tags")
     parser.add_argument(
         "--releases", type=Path, help="read the release list from this JSON file (for tests)"
@@ -137,11 +145,11 @@ def main():
                 os.environ.get("GITHUB_TOKEN"),
             )
         )
-    release, unsigned = choose(releases, args.arch)
+    release, unsigned = choose(releases, args.arch, args.tag)
     for tag in unsigned:
         print(f"::warning::zakura {tag} has no {SIGNATURE} or {args.arch} tarball yet", file=sys.stderr)
     if release is None:
-        sys.exit(f"zakurad: no release of {REPOSITORY} is signed")
+        sys.exit(f"zakurad: {args.tag or 'no release'} of {REPOSITORY} is not signed")
     tag = release["tag_name"]
     if args.list:
         print(json.dumps({"signed": tag, "unsigned": unsigned}))

@@ -115,7 +115,7 @@ test-cgocheck: dist-testing
 
 # A 2-of-3 withdrawal against a real Zakura node on Regtest. Set VB_ZAKURAD to a zakurad
 # binary built from zakura-core/zakura, or fetched with scripts/zakurad.py. It is not part
-# of `make test`; CI's regtest job runs it.
+# of `make test`; the regtest workflow runs it.
 test-regtest: dist-testing
 	@test -n "$(VB_ZAKURAD)" || { echo "set VB_ZAKURAD to a zakurad binary"; exit 1; }
 	cd go && PKG_CONFIG_PATH=$(TESTING_PREFIX)/lib/pkgconfig VB_ZAKURAD=$(VB_ZAKURAD) \
