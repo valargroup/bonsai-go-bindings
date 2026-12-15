@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Rust tests, the header check, Go tests under the race detector and cgocheck2, on
+  # every platform the release supports.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      # rustup reads rust-toolchain.toml and installs the pinned compiler.
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - run: make test
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - run: make lint
+
+  # Builds each release library twice, from two checkouts at different paths, and
+  # requires the same bytes. zig compiles the C code for every target.
+  reproducible:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, aarch64-apple-darwin]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: first
+      - uses: actions/checkout@v7
+        with:
+          path: elsewhere/second
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - run: rustup target add ${{ matrix.target }}
+        working-directory: first
+      - run: make release CROSS=zig TARGET=${{ matrix.target }}
+        working-directory: first
+      - run: make release CROSS=zig TARGET=${{ matrix.target }}
+        working-directory: elsewhere/second
+      - run: diff first/release/${{ matrix.target }}/SHA256SUMS elsewhere/second/release/${{ matrix.target }}/SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: valar-bindings-${{ matrix.target }}
+          path: first/release/${{ matrix.target }}

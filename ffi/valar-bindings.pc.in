@@ -1,0 +1,9 @@
+prefix=@PREFIX@
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: valar-bindings
+Description: C ABI over Bonsai, Common and wallet-libraries
+Version: @VERSION@
+Cflags: -I${includedir}
+Libs: -L${libdir} -lvalar_bindings @NATIVE_LIBS@

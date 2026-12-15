@@ -1,0 +1,89 @@
+# bindings
+
+Language bindings for Bonsai post-quantum signatures and Zcash PQ threshold spends. The bindings wrap the Rust code that Zakura and its wallets run:
+
+- [valargroup/bonsai](https://github.com/valargroup/bonsai): `zpq-blake2-160`, the Bonsai signature scheme.
+- [zakura-core/common](https://github.com/zakura-core/common): threshold bodies, addresses, the transaction builder and the PQ PCZT signer.
+- [zakura-core/wallet-libraries](https://github.com/zakura-core/wallet-libraries): PCZT v3 and ZIP 48 Revision 1 key batches and policies.
+
+They implement no cryptography. One protocol piece is their own for now: `ffi/src/zip48.rs` implements the key batch and policy encodings of [zcash/zips#1579](https://github.com/zcash/zips/pull/1579), a draft, until wallet-libraries ships them.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `ffi/` | The `valar-bindings` crate: one static library with the whole C ABI, and its header `ffi/include/valar_bindings.h` |
+| `go/` | The Go module `github.com/valargroup/bindings/go` |
+| `go/internal/ffi/` | The only cgo package |
+| `go/bonsai/` | Bonsai keys, signatures and verification |
+| `go/threshold/` | ZIP 48 Revision 1 policies, bodies, commitments and addresses |
+| `go/pczt/` | Withdrawals from threshold addresses as PCZT v3 |
+| `go/zcashtx/` | Parsing of raw transactions of every version through v7, for deposit indexing |
+| `go/examples/pilot/` | A command that runs a 2-of-3 deposit and withdrawal against a Zakura node |
+| `go/internal/regtest/` | A Zakura Regtest node for tests |
+| `scripts/` | Wrappers that let `zig cc` compile the C code of a cross build |
+| `.github/workflows/ci.yml` | Tests on three platforms, lint, and reproducible release builds |
+
+A binding for another language gets its own top-level directory beside `go/` and links the same library.
+
+## Build
+
+The Go module links the library through pkg-config. Build the library, the header and the pkg-config file into `dist/`, then point `PKG_CONFIG_PATH` at them:
+
+```sh
+make dist
+export PKG_CONFIG_PATH="$PWD/dist/lib/pkgconfig"
+cd go && go build ./...
+```
+
+## Release libraries
+
+`make release TARGET=<Rust target> CROSS=zig` builds a release library for one target into `release/<target>/`, with its header, a relocatable pkg-config file and `SHA256SUMS`. `CROSS=zig` compiles the C code of `secp256k1-sys` with `zig cc`, so one Linux host builds all three supported targets: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-apple-darwin`. Install each Rust target with `rustup target add` first.
+
+The build remaps the source, Cargo home and target directories, so two builds of one commit with the same Rust and zig versions give the same bytes wherever they run. `make dist` and `make release` remove the LLVM bitcode that rustc leaves in the library, with the pinned toolchain's `llvm-objcopy`: `go build` refuses a library with bitcode when the library sits inside the Go module, the module cache or the temp directory. `rust-toolchain.toml` pins Rust, and CI pins zig. CI builds each target twice, from two checkouts at different paths, and compares the hashes.
+
+To build against a release, point `PKG_CONFIG_PATH` at `release/<target>/lib/pkgconfig`. A cross build of a Go program also needs a C compiler and linker for the target, such as `CC="zig cc -target aarch64-linux-gnu"`. A macOS link needs the macOS SDK.
+
+## Test
+
+`make test` runs:
+
+- The Rust tests, with the `testing` feature.
+- The Go tests under `-race`, against the release library. The Bonsai tests run every case of the `zpq-blake2-160` crate's `vectors/kat.json`, which the Makefile finds through `cargo metadata`.
+- The Bonsai tests also check the crate's ten shipped signatures, messages 130 to 139, against `SHA256SUMS` and `pk.bin`.
+- The `pczt` and `zcashtx` tests under `-race` with the build tag `vbtesting`. They link a library built with the `testing` feature (`make dist-testing`), which adds `vb_testing_funding` to make fake funding transactions. Release libraries never include it.
+- Every Go test again under `GOEXPERIMENT=cgocheck2`.
+
+`make test-regtest VB_ZAKURAD=/path/to/zakurad` runs a 2-of-3 withdrawal against a real Zakura node on Regtest. The node mines to a policy address, and the test spends the coinbase and checks that the node mines the withdrawal. `zcashtx` parses both transactions, and the test checks the parsed outpoints against the node's. It is not part of `make test` or CI, because it needs a `zakurad` binary.
+
+`make test-regtest` also runs each pilot command against a Regtest node.
+
+`make bench` times key builds, signing, verification, key export and one guardian's share of a withdrawal. Run it on the guardians' CPU.
+
+`make lint` runs rustfmt, clippy with `-D warnings`, gofmt and go vet.
+
+## Pilot
+
+`go/examples/pilot` runs a 2-of-3 policy against a Zakura node, as the Testnet pilot does. One process plays the coordinator and all three guardians, and it keeps the three seeds unencrypted in one directory, so it is for Testnet and Regtest only:
+
+```sh
+go run ./examples/pilot setup -dir pilot -network testnet
+go run ./examples/pilot address -dir pilot -index 0      # send Testnet ZEC here
+go run ./examples/pilot balance -dir pilot -rpc http://127.0.0.1:18232/ -cookie ~/.cache/zakura/.cookie
+go run ./examples/pilot withdraw -dir pilot -rpc http://127.0.0.1:18232/ -cookie ~/.cache/zakura/.cookie \
+    -to <address> -amount <zatoshis>
+```
+
+`withdraw` finds the policy's coins through `getaddressutxos`, checks each against its funding transaction with `zcashtx`, and skips coinbase coins that have not matured. Two guardians check the PCZT against the funding, approve only the requested payment and change, and sign. The coordinator finalizes the transaction and sends it with `sendrawtransaction`. The cookie path depends on the node's `rpc.cookie_dir`.
+
+## Status
+
+Built: Bonsai keys, signatures and verification (`go/bonsai`); ZIP 48 Revision 1 seeds, key batches, policies, updates, guardians and addresses (`go/threshold`); withdrawals as PCZT v3, from the coordinator's build through each guardian's review and signature to the extracted transaction (`go/pczt`); transaction parsing (`go/zcashtx`); CI; and reproducible release libraries for three targets.
+
+Not yet run: the CI workflow, on GitHub, and the pilot on public Testnet. The arm64 Linux and macOS libraries build here, but their Go tests run only on CI's arm64 and macOS runners.
+
+ZIP 48 Revision 1 is a draft, so the library refuses Mainnet threshold keys and addresses.
+
+## License
+
+MIT OR Apache-2.0.

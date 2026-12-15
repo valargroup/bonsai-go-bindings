@@ -1,0 +1,42 @@
+[package]
+name = "valar-bindings"
+version = "0.1.0"
+description = "C ABI over Bonsai, Common and wallet-libraries for the language bindings in this repository"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "valar_bindings"
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# Adds vb_testing_* functions that build fake funding transactions for the binding tests.
+# Release libraries never enable it.
+testing = ["dep:secp256k1"]
+
+[dependencies]
+# Bonsai. The exact pin is the revision that every key record names.
+zpq-blake2-160 = { version = "=0.4.0", default-features = false, features = ["std"] }
+
+# wallet-libraries
+zakura-pq-keys = "=0.2.0-rc.3"
+pczt = { package = "zakura-pczt", version = "=0.2.0-rc.3" }
+
+# Common
+transparent = { package = "zakura-transparent", version = "=7.0.0" }
+zcash_primitives = { package = "zakura-primitives", version = "=7.0.0", default-features = false, features = ["std", "transparent-inputs", "pczt"] }
+zcash_protocol = { package = "zakura-protocol", version = "=7.0.0" }
+zcash_address = { package = "zakura-address", version = "=7.0.0" }
+zcash_script = { package = "zakura-zcash-script", version = "=0.0.4" }
+
+blake2b_simd = "1"
+rand = "0.10"
+secrecy = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1.7"
+zip32 = "0.2"
+
+secp256k1 = { version = "0.33", optional = true }

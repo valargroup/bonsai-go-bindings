@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["ffi"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.97"
+license = "MIT OR Apache-2.0"
+
+# The static library ships from release builds. Entry points catch unwinding, so panics
+# must unwind rather than abort.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "unwind"
+
+# Bonsai key generation dominates the tests, so optimize dependencies in test builds.
+[profile.dev.package."*"]
+opt-level = 3

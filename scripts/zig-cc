@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs `zig cc` for the target in ZIG_TARGET, such as aarch64-linux-gnu or aarch64-macos.
+# The cc crate adds the Rust target triple as --target, which zig cannot parse, so this
+# drops it. `make release CROSS=zig` sets ZIG_TARGET.
+set -eu
+: "${ZIG_TARGET:?set ZIG_TARGET}"
+for arg do
+  shift
+  case "$arg" in
+    --target=*) ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+exec zig cc -target "$ZIG_TARGET" "$@"

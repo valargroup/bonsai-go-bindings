@@ -1,0 +1,5 @@
+# The toolchain wallet-libraries pins. A reproducible static library needs one exact
+# compiler, so this file pins a release rather than a channel.
+[toolchain]
+channel = "1.98.0"
+components = ["clippy", "llvm-tools", "rustfmt"]
