@@ -3,6 +3,9 @@
 // valar_bindings.h to every call: it locks the OS thread across a call and its error
 // read, turns return codes into errors, copies and frees library buffers, and guards
 // each handle so that no call uses it after Close.
+//
+// vb-gen writes one Go function or method per entry point into zz_generated.go and
+// zz_generated_testing.go. This file holds the helpers that they call.
 package ffi
 
 /*
@@ -19,12 +22,9 @@ import (
 	"unsafe"
 )
 
-// abiVersion is the ABI this package was written against.
-const abiVersion = 2
-
-// ErrABIMismatch reports that the header or the linked library has another ABI version
-// than this package. Every call returns it until the versions match.
-var ErrABIMismatch = errors.New("valar-bindings: ABI version mismatch")
+// ErrABIMismatch reports that the header or the linked library has another ABI hash
+// than this package. Every call returns it until the hashes match.
+var ErrABIMismatch = errors.New("valar-bindings: ABI mismatch")
 
 // Errors that a library error matches with errors.Is, by its code.
 var (
@@ -42,11 +42,11 @@ var (
 var abiErr = checkABI()
 
 func checkABI() error {
-	header := uint32(C.VB_ABI_VERSION)
-	library := uint32(C.vb_abi_version())
-	if header != abiVersion || library != abiVersion {
-		return fmt.Errorf("%w: package %d, header %d, library %d",
-			ErrABIMismatch, abiVersion, header, library)
+	header := uint64(C.VB_ABI_HASH)
+	library := uint64(C.vb_abi_hash())
+	if header != abiHash || library != abiHash {
+		return fmt.Errorf("%w: package %#x, header %#x, library %#x",
+			ErrABIMismatch, uint64(abiHash), header, library)
 	}
 	return nil
 }
@@ -162,16 +162,6 @@ func (h *handle) close() {
 		h.free(h.ptr)
 		h.ptr = nil
 	}
-}
-
-// Version returns the library's version: the crate version, the commit and the version
-// of each upstream crate.
-func Version() (string, error) {
-	var b C.vb_buffer
-	if err := call(func() C.int32_t { return C.vb_version(&b) }); err != nil {
-		return "", err
-	}
-	return string(take(b)), nil
 }
 
 // Bridges let one public package reach the handle inside another public package's

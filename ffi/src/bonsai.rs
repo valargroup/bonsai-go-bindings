@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// A Bonsai signing key. It exposes no secret, and wipes its secret seeds when freed.
-pub struct VbSigningKey(SigningKey);
+pub struct VbBonsaiKey(SigningKey);
 
 pub(crate) fn mode_from_code(code: u8) -> Result<KeyMode, Error> {
     match code {
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn vb_bonsai_revision(out: *mut VbBuffer) -> i32 {
 pub unsafe extern "C" fn vb_bonsai_key_new(
     mode: u8,
     material: *mut [u8; VB_KEY_MATERIAL_BYTES],
-    out: *mut *mut VbSigningKey,
+    out: *mut *mut VbBonsaiKey,
 ) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees 60 writable bytes at a non-null `material`.
@@ -100,7 +100,7 @@ pub unsafe extern "C" fn vb_bonsai_key_new(
         });
         material.zeroize();
         // SAFETY: the caller guarantees `out` is null or writable.
-        unsafe { write_handle(out, VbSigningKey(result?)) }
+        unsafe { write_handle(out, VbBonsaiKey(result?)) }
     })
 }
 
@@ -112,7 +112,7 @@ pub unsafe extern "C" fn vb_bonsai_key_new(
 /// bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vb_bonsai_key_public_key(
-    key: *const VbSigningKey,
+    key: *const VbBonsaiKey,
     out: *mut [u8; VB_PUBLIC_KEY_BYTES],
 ) -> i32 {
     guard(|| {
@@ -129,7 +129,7 @@ pub unsafe extern "C" fn vb_bonsai_key_public_key(
 ///
 /// `key` must be null or a live key handle. `out` must be null or writable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vb_bonsai_key_mode(key: *const VbSigningKey, out: *mut u8) -> i32 {
+pub unsafe extern "C" fn vb_bonsai_key_mode(key: *const VbBonsaiKey, out: *mut u8) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees a live handle.
         let key = unsafe { handle(key, "key") }?;
@@ -150,8 +150,8 @@ pub unsafe extern "C" fn vb_bonsai_key_mode(key: *const VbSigningKey, out: *mut 
 /// `key` must be null or a live key handle. `message` and `context` must point to their
 /// lengths in bytes. `out` must be null or point to 7,812 writable bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vb_bonsai_sign(
-    key: *const VbSigningKey,
+pub unsafe extern "C" fn vb_bonsai_key_sign(
+    key: *const VbBonsaiKey,
     message: *const u8,
     message_len: usize,
     context: *const u8,
@@ -282,7 +282,7 @@ pub unsafe extern "C" fn vb_bonsai_is_canonical(
 ///
 /// `key` must be null or a live key handle that the caller does not use again.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vb_bonsai_key_free(key: *mut VbSigningKey) {
+pub unsafe extern "C" fn vb_bonsai_key_free(key: *mut VbBonsaiKey) {
     // SAFETY: the caller passes a live handle once.
     unsafe { free_handle(key) }
 }
@@ -294,7 +294,7 @@ mod tests {
     use crate::{VB_ERR_INVALID_ARGUMENT, VB_ERR_REFUSED, VB_OK};
     use std::ptr;
 
-    fn key(byte: u8) -> *mut VbSigningKey {
+    fn key(byte: u8) -> *mut VbBonsaiKey {
         let mut material = [byte; VB_KEY_MATERIAL_BYTES];
         let mut key = ptr::null_mut();
         // SAFETY: valid material and output slot.
@@ -315,7 +315,7 @@ mod tests {
         unsafe {
             assert_eq!(vb_bonsai_key_public_key(key, &mut pk), VB_OK);
             assert_eq!(
-                vb_bonsai_sign(key, b"m".as_ptr(), 1, b"c".as_ptr(), 1, &mut signature),
+                vb_bonsai_key_sign(key, b"m".as_ptr(), 1, b"c".as_ptr(), 1, &mut signature),
                 VB_OK
             );
             let mut valid = 0;
@@ -335,13 +335,13 @@ mod tests {
             );
             assert_eq!(valid, 1);
             assert_eq!(
-                vb_bonsai_sign(key, b"m".as_ptr(), 1, b"ZcashT".as_ptr(), 6, &mut signature),
+                vb_bonsai_key_sign(key, b"m".as_ptr(), 1, b"ZcashT".as_ptr(), 6, &mut signature),
                 VB_ERR_REFUSED
             );
             assert!(last_error().contains("ZcashT"));
             let long = [0; 256];
             assert_eq!(
-                vb_bonsai_sign(
+                vb_bonsai_key_sign(
                     key,
                     b"m".as_ptr(),
                     1,

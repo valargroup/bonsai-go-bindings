@@ -90,10 +90,10 @@ func newSeed(s *ffi.Seed, err error) (*Seed, error) {
 
 // ImportSeed imports a seed of 32 to 252 bytes and wipes seed. Go may hold other copies
 // of the bytes, so the wipe is best effort.
-func ImportSeed(seed []byte) (*Seed, error) { return newSeed(ffi.ImportSeed(seed)) }
+func ImportSeed(seed []byte) (*Seed, error) { return newSeed(ffi.SeedImport(seed)) }
 
 // GenerateSeed makes a 32-byte seed from the operating system's randomness, in Rust.
-func GenerateSeed() (*Seed, error) { return newSeed(ffi.GenerateSeed()) }
+func GenerateSeed() (*Seed, error) { return newSeed(ffi.SeedGenerate()) }
 
 // Export returns the seed's bytes, for the caller's encrypted backup only.
 func (s *Seed) Export() ([]byte, error) { return s.s.Export() }
@@ -115,7 +115,7 @@ func (s *Seed) Accept(policy *Policy) (*Guardian, error) {
 	if policy == nil {
 		return nil, errors.Join(ErrInvalidArgument, errors.New("threshold: nil policy"))
 	}
-	g, err := ffi.Accept(s.s, policy.p)
+	g, err := ffi.GuardianAccept(s.s, policy.p)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ type BatchInfo struct {
 
 // DescribeBatch decodes a key batch for network.
 func DescribeBatch(network Network, batch []byte) (BatchInfo, error) {
-	info, err := ffi.DescribeBatch(uint8(network), batch)
+	info, err := ffi.BatchDescribe(uint8(network), batch)
 	if err != nil {
 		return BatchInfo{}, err
 	}
@@ -173,12 +173,12 @@ func newPolicy(p *ffi.Policy, err error) (*Policy, error) {
 // guardian into a policy for network. Each batch starts at index 0. A policy has 2 to 20
 // guardians, and required is between 1 and the number of guardians.
 func NewPolicy(network Network, required uint8, batches [][]byte) (*Policy, error) {
-	return newPolicy(ffi.NewPolicy(uint8(network), required, batches))
+	return newPolicy(ffi.PolicyNew(uint8(network), required, batches))
 }
 
 // DecodePolicy decodes an encoded policy for network.
 func DecodePolicy(network Network, encoded []byte) (*Policy, error) {
-	return newPolicy(ffi.DecodePolicy(uint8(network), encoded))
+	return newPolicy(ffi.PolicyDecode(uint8(network), encoded))
 }
 
 // Encode returns the policy's encoding.
@@ -220,7 +220,10 @@ func (p *Policy) Commitment(index uint32) ([32]byte, error) { return p.p.Commitm
 
 // Address returns the address at index: a Unified Address with one PQ receiver, which
 // starts with "tu" on Testnet. It refuses Mainnet with ErrRefused.
-func (p *Policy) Address(index uint32) (string, error) { return p.p.Address(index) }
+func (p *Policy) Address(index uint32) (string, error) {
+	address, err := p.p.Address(index)
+	return string(address), err
+}
 
 // Update is the coordinator's step that extends the policy: it takes each guardian's
 // next key batch, in guardian order, and returns the encoded update.
@@ -282,6 +285,6 @@ const (
 // ParseAddress returns the scheme and commitment of an address with one PQ receiver,
 // such as Policy.Address returns.
 func ParseAddress(network Network, address string) (Scheme, [32]byte, error) {
-	scheme, commitment, err := ffi.ParseAddress(uint8(network), address)
+	scheme, commitment, err := ffi.AddressParse(uint8(network), []byte(address))
 	return Scheme(scheme), commitment, err
 }

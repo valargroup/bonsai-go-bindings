@@ -22,11 +22,6 @@
 #include <stdint.h>
 
 /**
- * The version of this ABI. A binding refuses a library whose version differs.
- */
-#define VB_ABI_VERSION 2
-
-/**
  * The call succeeded.
  */
 #define VB_OK 0
@@ -63,6 +58,17 @@
 #define VB_KEY_MATERIAL_BYTES 60
 
 /**
+ * A hash of this ABI: each function's name and parameter types, each record's
+ * fields and each constant. A binding refuses a library whose hash differs.
+ */
+#define VB_ABI_HASH 3417056541905332935
+
+/**
+ * A Bonsai signing key. It exposes no secret, and wipes its secret seeds when freed.
+ */
+typedef struct vb_bonsai_key vb_bonsai_key;
+
+/**
  * A guardian handle.
  */
 typedef struct vb_guardian vb_guardian;
@@ -82,11 +88,6 @@ typedef struct vb_prepared vb_prepared;
  * seed handle and every guardian made from it are freed.
  */
 typedef struct vb_seed vb_seed;
-
-/**
- * A Bonsai signing key. It exposes no secret, and wipes its secret seeds when freed.
- */
-typedef struct vb_signing_key vb_signing_key;
 
 /**
  * A byte buffer that Rust allocated and the caller frees with `vb_buffer_free`.
@@ -157,9 +158,9 @@ extern "C" {
 #endif // __cplusplus
 
 /**
- * Returns `VB_ABI_VERSION`.
+ * Returns `VB_ABI_HASH`, the hash of the ABI that the library was built with.
  */
-uint32_t vb_abi_version(void);
+uint64_t vb_abi_hash(void);
 
 /**
  * Returns the message of the calling thread's last error, or an empty string. The
@@ -209,7 +210,7 @@ int32_t vb_bonsai_revision(vb_buffer *out);
  */
 int32_t vb_bonsai_key_new(uint8_t mode,
                           uint8_t (*material)[VB_KEY_MATERIAL_BYTES],
-                          vb_signing_key **out);
+                          vb_bonsai_key **out);
 
 /**
  * Writes the key's 40-byte public key to `out`.
@@ -219,7 +220,7 @@ int32_t vb_bonsai_key_new(uint8_t mode,
  * `key` must be null or a live key handle. `out` must be null or point to 40 writable
  * bytes.
  */
-int32_t vb_bonsai_key_public_key(const vb_signing_key *key, uint8_t (*out)[VB_PUBLIC_KEY_BYTES]);
+int32_t vb_bonsai_key_public_key(const vb_bonsai_key *key, uint8_t (*out)[VB_PUBLIC_KEY_BYTES]);
 
 /**
  * Writes the key's mode, 0 for regular or 1 for custody, to `out`.
@@ -228,7 +229,7 @@ int32_t vb_bonsai_key_public_key(const vb_signing_key *key, uint8_t (*out)[VB_PU
  *
  * `key` must be null or a live key handle. `out` must be null or writable.
  */
-int32_t vb_bonsai_key_mode(const vb_signing_key *key, uint8_t *out);
+int32_t vb_bonsai_key_mode(const vb_bonsai_key *key, uint8_t *out);
 
 /**
  * Signs `message` under `context` and writes the 7,812-byte signature to `out`. It
@@ -243,12 +244,12 @@ int32_t vb_bonsai_key_mode(const vb_signing_key *key, uint8_t *out);
  * `key` must be null or a live key handle. `message` and `context` must point to their
  * lengths in bytes. `out` must be null or point to 7,812 writable bytes.
  */
-int32_t vb_bonsai_sign(const vb_signing_key *key,
-                       const uint8_t *message,
-                       size_t message_len,
-                       const uint8_t *context,
-                       size_t context_len,
-                       uint8_t (*out)[VB_SIGNATURE_BYTES]);
+int32_t vb_bonsai_key_sign(const vb_bonsai_key *key,
+                           const uint8_t *message,
+                           size_t message_len,
+                           const uint8_t *context,
+                           size_t context_len,
+                           uint8_t (*out)[VB_SIGNATURE_BYTES]);
 
 /**
  * Writes 1 to `out` if `signature` is a valid signature of `message` under `context` and
@@ -293,7 +294,7 @@ int32_t vb_bonsai_is_canonical(const uint8_t *public_key,
  *
  * `key` must be null or a live key handle that the caller does not use again.
  */
-void vb_bonsai_key_free(vb_signing_key *key);
+void vb_bonsai_key_free(vb_bonsai_key *key);
 
 #if defined(VB_TESTING)
 /**
@@ -652,14 +653,14 @@ int32_t vb_withdrawal_new(const vb_policy *policy,
  * `funding` and `funding_lens` must describe `funding_count` byte strings. `out` must be
  * null or writable.
  */
-int32_t vb_prepare(const vb_guardian *guardian,
-                   uint32_t target_height,
-                   const uint8_t *pczt,
-                   size_t pczt_len,
-                   const uint8_t *funding,
-                   const size_t *funding_lens,
-                   size_t funding_count,
-                   vb_prepared **out);
+int32_t vb_guardian_prepare(const vb_guardian *guardian,
+                            uint32_t target_height,
+                            const uint8_t *pczt,
+                            size_t pczt_len,
+                            const uint8_t *funding,
+                            const size_t *funding_lens,
+                            size_t funding_count,
+                            vb_prepared **out);
 
 /**
  * Writes the review of a prepared PCZT to `out` as JSON: its outputs, inputs, totals,
