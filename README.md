@@ -80,7 +80,7 @@ go run ./examples/pilot withdraw -dir pilot -rpc http://127.0.0.1:18232/ -cookie
 
 Built: Bonsai keys, signatures and verification (`go/bonsai`); ZIP 48 Revision 1 seeds, key batches, policies, updates, guardians and addresses (`go/threshold`); withdrawals as PCZT v3, from the coordinator's build through each guardian's review and signature to the extracted transaction (`go/pczt`); transaction parsing (`go/zcashtx`); CI; and reproducible release libraries for three targets.
 
-Not yet run: the CI workflow, on GitHub, and the pilot on public Testnet. The arm64 Linux and macOS libraries build here, but their Go tests run only on CI's arm64 and macOS runners.
+CI passes on linux/amd64, linux/arm64 and macOS/arm64, and each release library builds to the same bytes twice. Not yet run: the pilot on public Testnet.
 
 ZIP 48 Revision 1 is a draft, so the library refuses Mainnet threshold keys and addresses.
 
