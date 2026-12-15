@@ -32,6 +32,8 @@ use zeroize::Zeroize;
 
 mod abi;
 mod bonsai;
+#[cfg(test)]
+mod expectations;
 #[cfg(feature = "testing")]
 mod testing;
 mod threshold;

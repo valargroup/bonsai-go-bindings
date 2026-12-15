@@ -1,0 +1,2 @@
+# Only a reviewed commit changes the values that upstream controls.
+/upstream-expectations.toml @evan-forbes

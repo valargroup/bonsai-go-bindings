@@ -1312,6 +1312,84 @@ mod tests {
         unsafe { vb_prepared_free(prepared) };
     }
 
+    /// Withdraws `inputs` coins of 3,000,000 zatoshis from a 2-of-3 policy: one
+    /// transparent payment of 1,000,000 and PQ change. Returns the unsigned PCZT, the fee
+    /// that the review reports, and the final transaction.
+    fn withdraw(inputs: u32) -> (Vec<u8>, u64, Vec<u8>) {
+        let s = setup(inputs);
+        let (funding, txid) = fund(
+            s.policy,
+            inputs,
+            &(0..inputs).map(|i| (i, 3_000_000)).collect::<Vec<_>>(),
+        );
+        let coins: Vec<VbCoin> = (0..inputs)
+            .map(|i| VbCoin {
+                txid,
+                value: 3_000_000,
+                output: i,
+                policy_index: i,
+            })
+            .collect();
+        let payee = "tmEZhbWHTpdKMw5it8YDspUXSMGQyFwovpU";
+        let pczt = withdrawal(s.policy, &coins, &[(payee, 1_000_000)], 0).unwrap();
+        let mut signed = Vec::new();
+        let mut fee = 0;
+        for &guardian in &s.guardians[..2] {
+            let prepared = prepare(guardian, &pczt, std::slice::from_ref(&funding)).unwrap();
+            let mut review = empty();
+            // SAFETY: a live handle and an output slot.
+            ok(unsafe { vb_prepared_review(prepared, &mut review) });
+            let review: serde_json::Value = serde_json::from_slice(&take(review)).unwrap();
+            fee = review["fee"].as_u64().unwrap();
+            // SAFETY: the handle is live.
+            signed.push(sign(prepared, &plan(unsafe { &*prepared })));
+            // SAFETY: freed once.
+            unsafe { vb_prepared_free(prepared) };
+        }
+        let (data, lens) = concat(&signed);
+        let mut combined = empty();
+        // SAFETY: valid inputs and an output slot.
+        ok(unsafe { vb_pczt_combine(TESTNET, data.as_ptr(), lens.as_ptr(), 2, &mut combined) });
+        let combined = take(combined);
+        let mut tx = empty();
+        let mut final_txid = [0; 32];
+        // SAFETY: valid inputs and outputs.
+        ok(unsafe {
+            vb_pczt_finalize(
+                TESTNET,
+                TARGET,
+                combined.as_ptr(),
+                combined.len(),
+                funding.as_ptr(),
+                [funding.len()].as_ptr(),
+                1,
+                &mut tx,
+                &mut final_txid,
+            )
+        });
+        // SAFETY: each handle is freed once.
+        unsafe {
+            s.guardians.into_iter().for_each(|g| vb_guardian_free(g));
+            s.seeds.into_iter().for_each(|seed| vb_seed_free(seed));
+            vb_policy_free(s.policy);
+        }
+        (pczt, fee, take(tx))
+    }
+
+    /// The tripwires on fees and sizes in upstream-expectations.toml.
+    #[test]
+    fn withdrawal_fee_and_sizes() {
+        use crate::expectations::{check_int, expected};
+        let (pczt, fee, tx) = withdraw(1);
+        check_int("withdrawal.one_input_unsigned_pczt_bytes", pczt.len());
+        check_int("withdrawal.one_input_transaction_bytes", tx.len());
+        check_int("withdrawal.one_input_fee", fee);
+        let marginal = expected("withdrawal.marginal_fee").as_integer().unwrap();
+        check_int("withdrawal.input_logical_actions", fee as i64 / marginal);
+        let (_, _, two) = withdraw(2);
+        check_int("withdrawal.input_bytes", two.len() - tx.len());
+    }
+
     #[test]
     fn two_of_three_withdrawal_round_trip() {
         let s = setup(2);

@@ -56,6 +56,12 @@ cd go && go build ./...
 
 Run `make gen` after changing an entry point or `Cargo.lock`, and commit the result. `make lint` and `cargo test` fail while a generated file is stale.
 
+## Tripwires
+
+`upstream-expectations.toml` holds the values that Bonsai, Common, wallet-libraries and zcash/zips#1579 control and that Unit depends on: the Bonsai revision and the SHA-256 of its `kat.json`, the fee and sizes of a 2-of-3 withdrawal, and #1579's example sizes. `ffi/src/expectations.rs` and the tests that use it check each value. An upstream release that changes one fails the tests with the wire's name, such as `tripwire bonsai.kat_json_sha256`.
+
+The Bonsai wires matter most. The Go tests read every known answer from the crate's own `kat.json`, so on another Bonsai revision they would pass while every key that a seed derives changed. Change a value only in a reviewed commit; `CODEOWNERS` assigns the file to its owner, and the upstream watcher never edits it.
+
 ## Release libraries
 
 `make release TARGET=<Rust target> CROSS=zig` builds a release library for one target into `release/<target>/`, with its header, a relocatable pkg-config file and `SHA256SUMS`. `CROSS=zig` compiles the C code of `secp256k1-sys` with `zig cc`, so one Linux host builds all three supported targets: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-apple-darwin`. Install each Rust target with `rustup target add` first.

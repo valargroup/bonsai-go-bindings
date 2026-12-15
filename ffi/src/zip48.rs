@@ -392,7 +392,7 @@ pub(crate) mod tests {
     fn encodings_match_the_zip_example() {
         let batches = [batch(1, 0, 0, 10), batch(2, 0, 0, 10), batch(3, 0, 0, 10)];
         let encoded = encode_batch(1, &batches[0]);
-        assert_eq!(encoded.len(), 452);
+        crate::expectations::check_int("zip48.batch_of_ten_bytes", encoded.len());
         let mut expected = b"Z48B\x01\x00\x00\x00".to_vec();
         expected.extend_from_slice(&[1; 32]);
         expected.extend_from_slice(&[
@@ -403,7 +403,7 @@ pub(crate) mod tests {
 
         let keys = PqThresholdKeys::new(2, batches.to_vec()).unwrap();
         let policy = encode_policy(1, &keys);
-        assert_eq!(policy.len(), 1342);
+        crate::expectations::check_int("zip48.two_of_three_policy_bytes", policy.len());
         assert_eq!(&policy[..10], b"Z48P\x01\x00\x00\x00\x02\x03");
         assert_eq!(&policy[10..454], &encoded[8..]);
         assert_eq!(decode_policy(1, &policy).unwrap(), (2, batches.to_vec()));
