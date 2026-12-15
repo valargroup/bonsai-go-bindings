@@ -17,7 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Rust tests, the header check, Go tests under the race detector and cgocheck2, on
+  # Rust tests, the generated-file check, Go tests under the race detector and cgocheck2, on
   # every platform the release supports.
   test:
     strategy:

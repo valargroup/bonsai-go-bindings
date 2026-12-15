@@ -21,7 +21,7 @@ use zcash_protocol::{
     value::Zatoshis,
 };
 
-use crate::{Error, Network, VbBuffer, guard, input, values, write_buffer, write_fixed};
+use crate::{Error, Network, VbBuffer, guard, values, write_buffer, write_fixed};
 
 fn funding(
     network: Network,
@@ -112,44 +112,38 @@ fn funding(
     Ok(raw)
 }
 
-/// Builds a v7 funding transaction for `network` at `target_height` whose PQ output `i`
-/// pays `values[i]` to the commitment at `commitments + 32 * i`. Output `i` has outpoint
-/// index `i`. Writes the raw transaction to `tx_out` and its txid, in internal byte order,
-/// to `txid_out`. Distinct nonces give distinct transactions.
+/// A PQ output of a test funding transaction: `value` zatoshis to `commitment`.
+#[repr(C)]
+pub struct VbFundingOutput {
+    pub commitment: [u8; 32],
+    pub value: u64,
+}
+
+/// Builds a v7 funding transaction for `network` at `target_height` that pays `count`
+/// `outputs`. Output `i` has outpoint index `i`. Writes the raw transaction to `tx_out` and
+/// its txid, in internal byte order, to `txid_out`. Distinct nonces give distinct
+/// transactions.
 ///
 /// # Safety
 ///
-/// `commitments` must point to `32 * count` bytes and `values` to `count` values.
-/// `tx_out` must be null or writable, and `txid_out` null or 32 writable bytes.
+/// `outputs` must point to `count` outputs. `tx_out` must be null or writable, and
+/// `txid_out` null or 32 writable bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vb_testing_funding(
     network: u8,
     target_height: u32,
     nonce: u32,
-    commitments: *const u8,
-    values_ptr: *const u64,
+    outputs: *const VbFundingOutput,
     count: usize,
     tx_out: *mut VbBuffer,
-    txid_out: *mut u8,
+    txid_out: *mut [u8; 32],
 ) -> i32 {
     guard(|| {
         let network = Network::from_code(network)?;
-        let length = count
-            .checked_mul(32)
-            .ok_or_else(|| Error::invalid_argument("count overflows"))?;
-        // SAFETY: the caller guarantees readable inputs.
-        let (commitments, amounts) = unsafe {
-            (
-                input(commitments, length, "commitments")?,
-                values(values_ptr, count, "values")?,
-            )
-        };
-        let outputs: Vec<([u8; 32], u64)> = commitments
-            .as_chunks::<32>()
-            .0
+        // SAFETY: the caller guarantees `count` outputs.
+        let outputs: Vec<([u8; 32], u64)> = unsafe { values(outputs, count, "outputs") }?
             .iter()
-            .copied()
-            .zip(amounts.iter().copied())
+            .map(|output| (output.commitment, output.value))
             .collect();
         let raw = funding(
             network,

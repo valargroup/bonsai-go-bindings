@@ -1,0 +1,13 @@
+[package]
+name = "vb-gen"
+version = "0.0.0"
+description = "Writes the generated files of this repository from the valar-bindings crate and Cargo.lock"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+cbindgen = { version = "0.29.4", default-features = false }
+syn = { version = "2", features = ["full"] }
+toml = "0.9"

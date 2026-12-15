@@ -137,7 +137,7 @@ func Finalize(network uint8, target uint32, pczt []byte, funding [][]byte) ([]by
 	err := call(func() C.int32_t {
 		return C.vb_pczt_finalize(C.uint8_t(network), C.uint32_t(target), bytesPtr(pczt),
 			C.size_t(len(pczt)), l.dataPtr(), l.lensPtr(), l.count(), &b,
-			(*C.uint8_t)(unsafe.Pointer(&txid[0])))
+			(*[32]C.uint8_t)(unsafe.Pointer(&txid)))
 	})
 	if err != nil {
 		return nil, txid, err

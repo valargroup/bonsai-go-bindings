@@ -203,8 +203,16 @@ mod tests {
 
     #[test]
     fn parses_a_funding_transaction() {
-        let commitments = [[7u8; 32], [9u8; 32]];
-        let values = [5_000u64, 6_000];
+        let outputs = [
+            crate::testing::VbFundingOutput {
+                commitment: [7; 32],
+                value: 5_000,
+            },
+            crate::testing::VbFundingOutput {
+                commitment: [9; 32],
+                value: 6_000,
+            },
+        ];
         let mut tx = empty();
         let mut txid = [0; 32];
         // SAFETY: valid inputs and outputs.
@@ -213,11 +221,10 @@ mod tests {
                 1,
                 4_726_100,
                 3,
-                commitments.concat().as_ptr(),
-                values.as_ptr(),
+                outputs.as_ptr(),
                 2,
                 &mut tx,
-                txid.as_mut_ptr(),
+                &mut txid,
             )
         };
         assert_eq!(rc, VB_OK, "{}", last_error());
@@ -232,13 +239,13 @@ mod tests {
         assert_eq!(parsed["coinbase"], false);
         assert_eq!(parsed["legacy_inputs"].as_array().unwrap().len(), 1);
         assert_eq!(parsed["legacy_outputs"].as_array().unwrap().len(), 0);
-        let outputs = parsed["pq_outputs"].as_array().unwrap();
-        assert_eq!(outputs.len(), 2);
-        for (j, output) in outputs.iter().enumerate() {
+        let parsed_outputs = parsed["pq_outputs"].as_array().unwrap();
+        assert_eq!(parsed_outputs.len(), 2);
+        for (j, output) in parsed_outputs.iter().enumerate() {
             assert_eq!(output["index"], j);
-            assert_eq!(output["value"], values[j]);
+            assert_eq!(output["value"], outputs[j].value);
             assert_eq!(output["scheme"], 1);
-            assert_eq!(output["commitment"], hex(&commitments[j]));
+            assert_eq!(output["commitment"], hex(&outputs[j].commitment));
             assert!(output["address"].as_str().unwrap().starts_with("tu"));
         }
 

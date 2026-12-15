@@ -30,8 +30,8 @@ use transparent::{
     pq::{ParameterSet, threshold::Threshold},
 };
 use zakura_pq_keys::{
-    PQ_PUBLIC_KEY_BYTES, PQ_THRESHOLD_SCRIPT_TYPE, PqKeyIndex, PqThresholdKeyOrigin,
-    PqThresholdSignRequest, PqThresholdSigner,
+    PQ_THRESHOLD_SCRIPT_TYPE, PqKeyIndex, PqThresholdKeyOrigin, PqThresholdSignRequest,
+    PqThresholdSigner,
 };
 use zcash_address::{
     ConversionError, ToAddress, TryFromAddress, ZcashAddress,
@@ -53,8 +53,8 @@ use zcash_script::script;
 
 use crate::threshold::{self, Guardian, Policy, VbGuardian, VbPolicy, signer_error};
 use crate::{
-    Error, Network, VbBuffer, free_handle, guard, handle, input, inputs, values, write_buffer,
-    write_fixed, write_handle,
+    Error, Network, VB_PUBLIC_KEY_BYTES, VbBuffer, free_handle, guard, handle, input, inputs,
+    values, write_buffer, write_fixed, write_handle,
 };
 
 /// A coin that a withdrawal spends: a PQ output paying the policy's address at
@@ -73,7 +73,7 @@ pub struct VbCoin {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct VbPlanned {
-    pub public_key: [u8; PQ_PUBLIC_KEY_BYTES],
+    pub public_key: [u8; VB_PUBLIC_KEY_BYTES],
     pub digest: [u8; 32],
     pub input: u32,
     pub policy_index: u32,
@@ -939,7 +939,7 @@ pub unsafe extern "C" fn vb_pczt_finalize(
     funding_lens: *const usize,
     funding_count: usize,
     tx_out: *mut VbBuffer,
-    txid_out: *mut u8,
+    txid_out: *mut [u8; 32],
 ) -> i32 {
     guard(|| {
         let network = Network::from_code(network)?;
@@ -977,7 +977,7 @@ mod tests {
     use std::ptr;
 
     use super::*;
-    use crate::testing::vb_testing_funding;
+    use crate::testing::{VbFundingOutput, vb_testing_funding};
     use crate::tests::{empty, last_error, take};
     use crate::threshold::*;
     use crate::{VB_ERR_REFUSED, VB_OK};
@@ -1040,16 +1040,18 @@ mod tests {
     fn commitment(policy: *const VbPolicy, index: u32) -> [u8; 32] {
         let mut out = [0; 32];
         // SAFETY: a live handle and a 32-byte output.
-        ok(unsafe { vb_policy_commitment(policy, index, out.as_mut_ptr()) });
+        ok(unsafe { vb_policy_commitment(policy, index, &mut out) });
         out
     }
 
     fn fund(policy: *const VbPolicy, nonce: u32, coins: &[(u32, u64)]) -> (Vec<u8>, [u8; 32]) {
-        let commitments: Vec<u8> = coins
+        let outputs: Vec<VbFundingOutput> = coins
             .iter()
-            .flat_map(|&(index, _)| commitment(policy, index))
+            .map(|&(index, value)| VbFundingOutput {
+                commitment: commitment(policy, index),
+                value,
+            })
             .collect();
-        let values: Vec<u64> = coins.iter().map(|&(_, value)| value).collect();
         let mut tx = empty();
         let mut txid = [0; 32];
         // SAFETY: valid inputs and outputs.
@@ -1058,11 +1060,10 @@ mod tests {
                 TESTNET,
                 TARGET,
                 nonce,
-                commitments.as_ptr(),
-                values.as_ptr(),
-                coins.len(),
+                outputs.as_ptr(),
+                outputs.len(),
                 &mut tx,
-                txid.as_mut_ptr(),
+                &mut txid,
             )
         });
         (take(tx), txid)
@@ -1372,7 +1373,7 @@ mod tests {
                 [funding.len()].as_ptr(),
                 1,
                 &mut tx,
-                final_txid.as_mut_ptr(),
+                &mut final_txid,
             )
         });
         let tx = Transaction::read(&take(tx)[..], BranchId::Nu8).unwrap();

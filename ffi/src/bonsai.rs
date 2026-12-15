@@ -9,17 +9,14 @@
 
 use zeroize::Zeroize;
 use zpq_blake2_160::{
-    KeyMode, MAX_CONTEXT_BYTES, PUBLIC_KEY_BYTES, SIGNATURE_BYTES, SigningKey, is_canonical,
-    params::N, verify,
+    KeyMode, MAX_CONTEXT_BYTES, SIGNATURE_BYTES, SigningKey, is_canonical, params::N, verify,
 };
 
 use crate::{
-    BONSAI_REVISION, Error, VbBuffer, free_handle, guard, handle, input, input_mut, write,
-    write_buffer, write_fixed, write_handle,
+    BONSAI_REVISION, Error, VB_KEY_MATERIAL_BYTES, VB_PUBLIC_KEY_BYTES, VB_SIGNATURE_BYTES,
+    VbBuffer, fixed_mut, free_handle, guard, handle, input, write, write_buffer, write_fixed,
+    write_handle,
 };
-
-/// The bytes a key is built from: the 40-byte secret, then the 20-byte public seed.
-pub(crate) const KEY_MATERIAL_BYTES: usize = 3 * N;
 
 /// A Bonsai signing key. It exposes no secret, and wipes its secret seeds when freed.
 pub struct VbSigningKey(SigningKey);
@@ -89,12 +86,12 @@ pub unsafe extern "C" fn vb_bonsai_revision(out: *mut VbBuffer) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn vb_bonsai_key_new(
     mode: u8,
-    material: *mut u8,
+    material: *mut [u8; VB_KEY_MATERIAL_BYTES],
     out: *mut *mut VbSigningKey,
 ) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees 60 writable bytes at a non-null `material`.
-        let material = unsafe { input_mut(material, KEY_MATERIAL_BYTES, "material") }?;
+        let material = unsafe { fixed_mut(material, "material") }?;
         let result = mode_from_code(mode).map(|mode| {
             let (secret, public_seed) = material.split_at_mut(2 * N);
             let public_seed: [u8; N] = public_seed.try_into().expect("N bytes");
@@ -114,12 +111,15 @@ pub unsafe extern "C" fn vb_bonsai_key_new(
 /// `key` must be null or a live key handle. `out` must be null or point to 40 writable
 /// bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn vb_bonsai_key_public_key(key: *const VbSigningKey, out: *mut u8) -> i32 {
+pub unsafe extern "C" fn vb_bonsai_key_public_key(
+    key: *const VbSigningKey,
+    out: *mut [u8; VB_PUBLIC_KEY_BYTES],
+) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees a live handle.
         let key = unsafe { handle(key, "key") }?;
         // SAFETY: the caller guarantees 40 writable bytes.
-        unsafe { write_fixed::<PUBLIC_KEY_BYTES>(out, &key.0.public_key()) }
+        unsafe { write_fixed(out, &key.0.public_key()) }
     })
 }
 
@@ -156,7 +156,7 @@ pub unsafe extern "C" fn vb_bonsai_sign(
     message_len: usize,
     context: *const u8,
     context_len: usize,
-    out: *mut u8,
+    out: *mut [u8; VB_SIGNATURE_BYTES],
 ) -> i32 {
     guard(|| {
         // SAFETY: the caller guarantees a live handle and readable inputs.
@@ -295,34 +295,27 @@ mod tests {
     use std::ptr;
 
     fn key(byte: u8) -> *mut VbSigningKey {
-        let mut material = [byte; KEY_MATERIAL_BYTES];
+        let mut material = [byte; VB_KEY_MATERIAL_BYTES];
         let mut key = ptr::null_mut();
         // SAFETY: valid material and output slot.
         assert_eq!(
-            unsafe { vb_bonsai_key_new(0, material.as_mut_ptr(), &mut key) },
+            unsafe { vb_bonsai_key_new(0, &mut material, &mut key) },
             VB_OK
         );
-        assert_eq!(material, [0; KEY_MATERIAL_BYTES]);
+        assert_eq!(material, [0; VB_KEY_MATERIAL_BYTES]);
         key
     }
 
     #[test]
     fn signs_verifies_and_refuses_the_transaction_context() {
         let key = key(7);
-        let mut pk = [0; PUBLIC_KEY_BYTES];
-        let mut signature = vec![0; SIGNATURE_BYTES];
+        let mut pk = [0; VB_PUBLIC_KEY_BYTES];
+        let mut signature = [0; SIGNATURE_BYTES];
         // SAFETY: live handle and correctly sized outputs.
         unsafe {
-            assert_eq!(vb_bonsai_key_public_key(key, pk.as_mut_ptr()), VB_OK);
+            assert_eq!(vb_bonsai_key_public_key(key, &mut pk), VB_OK);
             assert_eq!(
-                vb_bonsai_sign(
-                    key,
-                    b"m".as_ptr(),
-                    1,
-                    b"c".as_ptr(),
-                    1,
-                    signature.as_mut_ptr()
-                ),
+                vb_bonsai_sign(key, b"m".as_ptr(), 1, b"c".as_ptr(), 1, &mut signature),
                 VB_OK
             );
             let mut valid = 0;
@@ -342,14 +335,7 @@ mod tests {
             );
             assert_eq!(valid, 1);
             assert_eq!(
-                vb_bonsai_sign(
-                    key,
-                    b"m".as_ptr(),
-                    1,
-                    b"ZcashT".as_ptr(),
-                    6,
-                    signature.as_mut_ptr()
-                ),
+                vb_bonsai_sign(key, b"m".as_ptr(), 1, b"ZcashT".as_ptr(), 6, &mut signature),
                 VB_ERR_REFUSED
             );
             assert!(last_error().contains("ZcashT"));
@@ -361,7 +347,7 @@ mod tests {
                     1,
                     long.as_ptr(),
                     long.len(),
-                    signature.as_mut_ptr()
+                    &mut signature
                 ),
                 VB_ERR_INVALID_ARGUMENT
             );
@@ -371,14 +357,14 @@ mod tests {
 
     #[test]
     fn an_unknown_mode_wipes_the_material_and_fails() {
-        let mut material = [9; KEY_MATERIAL_BYTES];
+        let mut material = [9; VB_KEY_MATERIAL_BYTES];
         let mut key = ptr::null_mut();
         // SAFETY: valid material and output slot.
         assert_eq!(
-            unsafe { vb_bonsai_key_new(2, material.as_mut_ptr(), &mut key) },
+            unsafe { vb_bonsai_key_new(2, &mut material, &mut key) },
             VB_ERR_INVALID_ARGUMENT
         );
-        assert_eq!(material, [0; KEY_MATERIAL_BYTES]);
+        assert_eq!(material, [0; VB_KEY_MATERIAL_BYTES]);
         assert!(key.is_null());
     }
 }

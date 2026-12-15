@@ -53,7 +53,7 @@ func (s *Seed) Export() ([]byte, error) {
 func (s *Seed) Fingerprint() ([32]byte, error) {
 	var fp [32]byte
 	err := s.do(func(p *C.vb_seed) C.int32_t {
-		return C.vb_seed_fingerprint(p, (*C.uint8_t)(unsafe.Pointer(&fp[0])))
+		return C.vb_seed_fingerprint(p, (*[32]C.uint8_t)(unsafe.Pointer(&fp)))
 	})
 	return fp, err
 }
@@ -158,7 +158,7 @@ func (p *Policy) Encode() ([]byte, error) {
 func (p *Policy) Hash() ([32]byte, error) {
 	var hash [32]byte
 	err := p.do(func(ptr *C.vb_policy) C.int32_t {
-		return C.vb_policy_hash(ptr, (*C.uint8_t)(unsafe.Pointer(&hash[0])))
+		return C.vb_policy_hash(ptr, (*[32]C.uint8_t)(unsafe.Pointer(&hash)))
 	})
 	return hash, err
 }
@@ -205,7 +205,7 @@ func (p *Policy) Body(index uint32) ([]byte, error) {
 func (p *Policy) Commitment(index uint32) ([32]byte, error) {
 	var c [32]byte
 	err := p.do(func(ptr *C.vb_policy) C.int32_t {
-		return C.vb_policy_commitment(ptr, C.uint32_t(index), (*C.uint8_t)(unsafe.Pointer(&c[0])))
+		return C.vb_policy_commitment(ptr, C.uint32_t(index), (*[32]C.uint8_t)(unsafe.Pointer(&c)))
 	})
 	return c, err
 }
@@ -310,7 +310,7 @@ func ParseAddress(network uint8, address string) (uint8, [32]byte, error) {
 	b := []byte(address)
 	err := call(func() C.int32_t {
 		return C.vb_address_parse(C.uint8_t(network), bytesPtr(b), C.size_t(len(b)), &scheme,
-			(*C.uint8_t)(unsafe.Pointer(&commitment[0])))
+			(*[32]C.uint8_t)(unsafe.Pointer(&commitment)))
 	})
 	return uint8(scheme), commitment, err
 }
