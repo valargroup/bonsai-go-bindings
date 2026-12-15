@@ -15,7 +15,7 @@ They implement no cryptography. One protocol piece is their own for now: `ffi/sr
 | `ffi/` | The `valar-bindings` crate: one static library with the whole C ABI, and its header `ffi/include/valar_bindings.h` |
 | `gen/` | `vb-gen`, which writes the generated files |
 | `go/` | The Go module `github.com/valargroup/bindings/go` |
-| `go/internal/ffi/` | The only cgo package |
+| `go/internal/ffi/` | The only cgo package. `vb-gen` writes its glue, one Go function per entry point. |
 | `go/bonsai/` | Bonsai keys, signatures and verification |
 | `go/threshold/` | ZIP 48 Revision 1 policies, bodies, commitments and addresses |
 | `go/pczt/` | Withdrawals from threshold addresses as PCZT v3 |
@@ -39,10 +39,19 @@ cd go && go build ./...
 
 ## Generated files
 
-`make gen` runs `vb-gen`, which writes two files:
+`make gen` runs `vb-gen`, which writes these files:
 
 - `ffi/include/valar_bindings.h`, the C header. cbindgen writes it from `ffi/src` with the settings in `ffi/cbindgen.toml`. Each comment in the header comes from the Rust source.
+- `go/internal/ffi/zz_generated.go` and `zz_generated_testing.go`: one Go function per entry point, one Go type per record and per handle, and the size constants. The hand-written helpers in `go/internal/ffi/ffi.go` lock the thread, read errors, copy buffers and guard handles.
+- `ffi/src/abi.rs`: `VB_ABI_HASH`, a hash of every entry point's name and parameter types, every record and every constant. The header, the library (`vb_abi_hash`) and the Go glue carry it, and the Go package refuses a header or library whose hash differs. Any change to the ABI changes the hash.
 - `ffi/src/upstream.rs`, the version of each crate of Bonsai, Common and wallet-libraries that the library depends on, from `Cargo.lock`. `vb_version` reports them, and `vb_bonsai_revision` reports the `zpq-blake2-160` version. `vb-gen` fails if `Cargo.lock` holds two versions of one upstream crate.
+
+`vb-gen` reads each `extern "C" fn vb_*` and classifies its parameters by the conventions in `ffi/src/lib.rs`. It refuses an entry point that fits none of them, so a new entry point either follows the conventions or fails `make gen`. The Go names follow two rules:
+
+- A function named `vb_<handle>_<rest>` whose first parameter is that handle becomes the method `<Rest>` on the handle's Go type: `vb_policy_address` becomes `(*Policy).Address`.
+- Any other function keeps its name without `vb_`, in Go's case: `vb_pczt_finalize` becomes `PCZTFinalize`.
+
+`gen/vb-gen.toml` lists the `*mut [u8; N]` parameters that a call reads and wipes, such as `vb_bonsai_key_new`'s key material. Every other `*mut` parameter is an output.
 
 Run `make gen` after changing an entry point or `Cargo.lock`, and commit the result. `make lint` and `cargo test` fail while a generated file is stale.
 

@@ -30,11 +30,17 @@ var (
 
 // Revision names the Bonsai revision of every key and signature, "zpq-blake2-160 0.4.0".
 // Store it with every key.
-func Revision() (string, error) { return ffi.BonsaiRevision() }
+func Revision() (string, error) {
+	revision, err := ffi.BonsaiRevision()
+	return string(revision), err
+}
 
 // LibraryVersion names the linked library: its version, its commit and the version of
 // each upstream crate, the Bonsai revision among them.
-func LibraryVersion() (string, error) { return ffi.Version() }
+func LibraryVersion() (string, error) {
+	version, err := ffi.Version()
+	return string(version), err
+}
 
 // Mode is a key's mode, which fixes its parameters and signing cost.
 type Mode uint8
@@ -47,7 +53,7 @@ const (
 
 // SigningKey is a Bonsai signing key held in Rust. It never exposes the secret.
 type SigningKey struct {
-	k         *ffi.SigningKey
+	k         *ffi.BonsaiKey
 	publicKey [PublicKeyBytes]byte
 	mode      Mode
 }
@@ -58,7 +64,7 @@ func NewSigningKey(mode Mode, material *[KeyMaterialBytes]byte) (*SigningKey, er
 	if material == nil {
 		return nil, errors.Join(ErrInvalidArgument, errors.New("bonsai: nil key material"))
 	}
-	k, err := ffi.NewSigningKey(uint8(mode), material)
+	k, err := ffi.BonsaiKeyNew(uint8(mode), material)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +87,11 @@ func (k *SigningKey) Mode() Mode { return k.mode }
 // refuses the transaction context "ZcashT" with ErrRefused: transaction signatures come
 // from package pczt, which computes the digest itself.
 func (k *SigningKey) Sign(message, context []byte) ([]byte, error) {
-	return k.k.Sign(message, context)
+	signature, err := k.k.Sign(message, context)
+	if err != nil {
+		return nil, err
+	}
+	return signature[:], nil
 }
 
 // Close frees the key and wipes its secret. Calls after Close return ErrClosed.
@@ -90,13 +100,13 @@ func (k *SigningKey) Close() { k.k.Close() }
 // Verify reports whether signature is a valid signature of message under context and
 // publicKey. Inputs of the wrong length are not valid.
 func Verify(publicKey, message, context, signature []byte) bool {
-	valid, err := ffi.Verify(publicKey, message, context, signature)
-	return err == nil && valid
+	valid, err := ffi.BonsaiVerify(publicKey, message, context, signature)
+	return err == nil && valid == 1
 }
 
 // IsCanonical reports whether signature is valid and uses the smallest qualifying
 // counters, as every signature that Sign returns does.
 func IsCanonical(publicKey, message, context, signature []byte) bool {
-	canonical, err := ffi.IsCanonical(publicKey, message, context, signature)
-	return err == nil && canonical
+	canonical, err := ffi.BonsaiIsCanonical(publicKey, message, context, signature)
+	return err == nil && canonical == 1
 }

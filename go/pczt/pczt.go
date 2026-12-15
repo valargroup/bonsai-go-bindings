@@ -70,12 +70,12 @@ func NewWithdrawal(policy *threshold.Policy, targetHeight uint32, coins []Coin,
 	for i, c := range coins {
 		ffiCoins[i] = ffi.Coin{TxID: c.TxID, Value: c.Value, Output: c.Output, PolicyIndex: c.PolicyIndex}
 	}
-	addresses := make([]string, len(payments))
+	addresses := make([][]byte, len(payments))
 	amounts := make([]uint64, len(payments))
 	for i, p := range payments {
-		addresses[i], amounts[i] = p.Address, p.Value
+		addresses[i], amounts[i] = []byte(p.Address), p.Value
 	}
-	return ffi.NewWithdrawal(ffi.PolicyOf(policy), targetHeight, ffiCoins, addresses, amounts, changeIndex)
+	return ffi.WithdrawalNew(ffi.PolicyOf(policy), targetHeight, ffiCoins, addresses, amounts, changeIndex)
 }
 
 // OutputKind is the kind of a transaction output.
@@ -269,7 +269,7 @@ func Prepare(guardian *threshold.Guardian, pczt []byte, funding [][]byte, target
 	if guardian == nil {
 		return nil, errors.Join(ErrInvalidArgument, errors.New("pczt: nil guardian"))
 	}
-	p, err := ffi.Prepare(ffi.GuardianOf(guardian), targetHeight, pczt, funding)
+	p, err := ffi.GuardianOf(guardian).Prepare(targetHeight, pczt, funding)
 	if err != nil {
 		return nil, err
 	}
@@ -312,13 +312,13 @@ func (p *Prepared) Close() { p.p.Close() }
 // Combine is the coordinator's step that merges the signatures of copies of one PCZT
 // for network. It refuses copies of different transactions.
 func Combine(network threshold.Network, pczts ...[]byte) ([]byte, error) {
-	return ffi.Combine(uint8(network), pczts)
+	return ffi.PCZTCombine(uint8(network), pczts)
 }
 
 // Finalize is the coordinator's last step. It parses pczt for network at targetHeight,
 // checks its claimed coins against funding, assembles each input script from the
 // signatures, verifies every spend, and returns the raw transaction and its ID.
 func Finalize(network threshold.Network, targetHeight uint32, pczt []byte, funding [][]byte) ([]byte, TxID, error) {
-	raw, txid, err := ffi.Finalize(uint8(network), targetHeight, pczt, funding)
+	raw, txid, err := ffi.PCZTFinalize(uint8(network), targetHeight, pczt, funding)
 	return raw, txid, err
 }

@@ -16,7 +16,7 @@ func TestVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(v, "valar-bindings ") {
+	if !strings.HasPrefix(string(v), "valar-bindings ") {
 		t.Fatalf("Version() = %q", v)
 	}
 }

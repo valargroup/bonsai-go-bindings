@@ -1,5 +1,6 @@
 //! The C ABI that this repository's language bindings call. `include/valar_bindings.h`
-//! declares it. `make gen` writes the header from this crate with cbindgen.
+//! declares it. `make gen` writes the header and the Go glue from this crate, and fails
+//! on an entry point outside the conventions below.
 //!
 //! Every entry point follows the same conventions:
 //!
@@ -29,6 +30,7 @@ use zcash_protocol::consensus::{
 };
 use zeroize::Zeroize;
 
+mod abi;
 mod bonsai;
 #[cfg(feature = "testing")]
 mod testing;
@@ -38,10 +40,8 @@ mod upstream;
 mod withdrawal;
 mod zip48;
 
+pub use abi::VB_ABI_HASH;
 pub(crate) use upstream::BONSAI_REVISION;
-
-/// The version of this ABI. A binding refuses a library whose version differs.
-pub const VB_ABI_VERSION: u32 = 2;
 
 /// The call succeeded.
 pub const VB_OK: i32 = 0;
@@ -389,10 +389,10 @@ impl Parameters for Network {
     }
 }
 
-/// Returns [`VB_ABI_VERSION`].
+/// Returns [`VB_ABI_HASH`], the hash of the ABI that the library was built with.
 #[unsafe(no_mangle)]
-pub extern "C" fn vb_abi_version() -> u32 {
-    VB_ABI_VERSION
+pub extern "C" fn vb_abi_hash() -> u64 {
+    VB_ABI_HASH
 }
 
 /// Returns the message of the calling thread's last error, or an empty string. The

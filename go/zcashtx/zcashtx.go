@@ -146,7 +146,7 @@ func outpoints(in []spentJSON) ([]OutPoint, error) {
 // Parse parses raw, a transaction of network in the block at height. The height selects
 // the consensus branch of a transaction older than v5. Parse refuses trailing bytes.
 func Parse(network threshold.Network, height uint32, raw []byte) (Transaction, error) {
-	description, err := ffi.ParseTransaction(uint8(network), height, raw)
+	description, err := ffi.TransactionParse(uint8(network), height, raw)
 	if err != nil {
 		return Transaction{}, err
 	}

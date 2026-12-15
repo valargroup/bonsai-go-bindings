@@ -1,0 +1,5 @@
+# Settings of vb-gen beyond the conventions in ffi/src/lib.rs.
+
+# The `*mut [u8; N]` parameters, as `function.parameter`, that the call reads and then
+# wipes. vb-gen treats every other `*mut [u8; N]` parameter as an output.
+wiped_inputs = ["vb_bonsai_key_new.material"]

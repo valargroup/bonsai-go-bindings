@@ -756,7 +756,7 @@ pub unsafe extern "C" fn vb_withdrawal_new(
 /// null or writable.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "C" fn vb_prepare(
+pub unsafe extern "C" fn vb_guardian_prepare(
     guardian: *const VbGuardian,
     target_height: u32,
     pczt: *const u8,
@@ -1114,7 +1114,7 @@ mod tests {
         let mut prepared = ptr::null_mut();
         // SAFETY: valid inputs and an output slot.
         let rc = unsafe {
-            vb_prepare(
+            vb_guardian_prepare(
                 guardian,
                 TARGET,
                 pczt.as_ptr(),
