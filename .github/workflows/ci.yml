@@ -48,6 +48,31 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: make lint
 
+  # The Regtest tests against the newest signed zakurad release. scripts/zakurad.py checks
+  # the maintainer's minisign signature over SHA256SUMS.txt, then the tarball's hash, and
+  # warns about each newer release that is not signed yet.
+  regtest:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - id: zakurad
+        run: python3 -I scripts/zakurad.py --dir "$RUNNER_TEMP/zakurad"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: echo "Regtest against zakura $TAG" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TAG: ${{ steps.zakurad.outputs.tag }}
+      - run: make test-regtest
+        env:
+          VB_ZAKURAD: ${{ steps.zakurad.outputs.zakurad }}
+
   # Builds each release library twice, from two checkouts at different paths, and
   # requires the same bytes. zig compiles the C code for every target.
   reproducible:

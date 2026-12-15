@@ -80,7 +80,9 @@ To build against a release, point `PKG_CONFIG_PATH` at `release/<target>/lib/pkg
 - The `pczt` and `zcashtx` tests under `-race` with the build tag `vbtesting`. They link a library built with the `testing` feature (`make dist-testing`), which adds `vb_testing_funding` to make fake funding transactions. Release libraries never include it.
 - Every Go test again under `GOEXPERIMENT=cgocheck2`.
 
-`make test-regtest VB_ZAKURAD=/path/to/zakurad` runs a 2-of-3 withdrawal against a real Zakura node on Regtest. The node mines to a policy address, and the test spends the coinbase and checks that the node mines the withdrawal. `zcashtx` parses both transactions, and the test checks the parsed outpoints against the node's. It is not part of `make test` or CI, because it needs a `zakurad` binary.
+`make test-regtest VB_ZAKURAD=/path/to/zakurad` runs a 2-of-3 withdrawal against a real Zakura node on Regtest. The node mines to a policy address, and the test spends the coinbase and checks that the node mines the withdrawal. `zcashtx` parses both transactions, and the test checks the parsed outpoints against the node's. It is not part of `make test`, because it needs a `zakurad` binary.
+
+CI's `regtest` job runs `make test-regtest` against the newest signed Zakura release. `scripts/zakurad.py` picks that release, checks the maintainer's minisign signature over `SHA256SUMS.txt` and that the signed comment names the release, checks the tarball against `SHA256SUMS.txt`, and extracts `zakurad`. A maintainer signs each release by hand after it publishes, so the job warns about a newer release that is not signed yet and tests the last signed one. To fetch the same binary locally, run `python3 -I scripts/zakurad.py --dir <dir>` with `minisign` installed.
 
 `make test-regtest` also runs each pilot command against a Regtest node.
 
