@@ -3,3 +3,30 @@
 # The `*mut [u8; N]` parameters, as `function.parameter`, that the call reads and then
 # wipes. vb-gen treats every other `*mut [u8; N]` parameter as an output.
 wiped_inputs = ["vb_bonsai_key_new.material"]
+
+# The JSON outputs that a Go package decodes. For each, vb-gen writes
+# go/<package>/zz_generated_json.go with a Go type for every serialized struct of
+# `source` that `root` reaches.
+[[json]]
+source = "ffi/src/withdrawal.rs"
+package = "pczt"
+root = "Review"
+
+[[json]]
+source = "ffi/src/tx.rs"
+package = "zcashtx"
+root = "Parsed"
+
+# Go types for fields, as `Struct.field`, in place of the type that the Rust type implies.
+# hex32, hex40 and hexBytes decode hex strings; the rest are the package's own types.
+[json_types]
+"Parsed.txid" = "hex32"
+"Spent.txid" = "hex32"
+"LegacyOutput.script" = "hexBytes"
+"PqOutput.commitment" = "hex32"
+"ReviewOutput.kind" = "OutputKind"
+"ReviewOutput.commitment" = "hex32"
+"ReviewInput.kind" = "InputKind"
+"ReviewInput.txid" = "hex32"
+"ReviewPlanned.public_key" = "hex40"
+"ReviewPlanned.digest" = "hex32"
