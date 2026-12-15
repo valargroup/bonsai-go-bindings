@@ -32,8 +32,9 @@ func newKey(t *testing.T, mode Mode, fill byte) *SigningKey {
 }
 
 func TestRevisionNamesTheCrate(t *testing.T) {
+	// The exact revision is the tripwire bonsai.revision in upstream-expectations.toml.
 	rev, err := Revision()
-	if err != nil || rev != "zpq-blake2-160 0.4.0" {
+	if err != nil || !strings.HasPrefix(rev, "zpq-blake2-160 ") {
 		t.Fatalf("Revision() = %q, %v", rev, err)
 	}
 	version, err := LibraryVersion()

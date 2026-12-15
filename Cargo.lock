@@ -1020,6 +1020,8 @@ dependencies = [
  "secrecy",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "toml",
  "zakura-address",
  "zakura-pczt",
  "zakura-pq-keys",

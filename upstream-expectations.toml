@@ -1,0 +1,35 @@
+# Values that Bonsai, Common, wallet-libraries and zcash/zips#1579 control, and that Unit
+# depends on. Each is a tripwire: ffi/src/expectations.rs checks it, so an upstream
+# release that changes it fails the tests with the wire's name, such as
+# `bonsai.kat_json_sha256`. Change a value only in a reviewed commit. The upstream watcher
+# never edits this file.
+
+[bonsai]
+# The revision that every key belongs to. Another revision derives other keys from the
+# same seed, so a change strands the coins at today's addresses.
+revision = "zpq-blake2-160 0.4.0"
+# SHA-256 of the crate's vectors/kat.json. The Go tests read every case from that file,
+# so they alone would pass on another revision.
+kat_json_sha256 = "fa06fb28292d49c3011a534a690dcce866311c1bcc60281a1870cebc550a0dbb"
+
+# A withdrawal with 2-of-3 inputs, one transparent payment and PQ change.
+[withdrawal]
+# ZIP 317's marginal fee, in zatoshis. ZIP 317 Revision 2 would lower it to 1,000.
+marginal_fee = 5000
+# The logical actions of one 2-of-3 PQ input under ZIP 317 Revision 3.
+input_logical_actions = 20
+# The fee of a withdrawal with one input, in zatoshis.
+one_input_fee = 100000
+# The bytes that each 2-of-3 input adds to the transaction.
+input_bytes = 15806
+# The bytes of the signed transaction with one input.
+one_input_transaction_bytes = 15937
+# The bytes of its unsigned PCZT.
+one_input_unsigned_pczt_bytes = 572
+
+# The example sizes of zcash/zips#1579.
+[zip48]
+# A batch of ten keys.
+batch_of_ten_bytes = 452
+# A 2-of-3 policy of three such batches.
+two_of_three_policy_bytes = 1342
