@@ -13,8 +13,6 @@
 package pczt
 
 import (
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -153,45 +151,6 @@ type Review struct {
 	Planned          []PlannedSignature
 }
 
-type reviewJSON struct {
-	Outputs []struct {
-		Kind        OutputKind `json:"kind"`
-		Value       uint64     `json:"value"`
-		Address     *string    `json:"address"`
-		Commitment  *string    `json:"commitment"`
-		Pool        *string    `json:"pool"`
-		Change      bool       `json:"change"`
-		PolicyIndex *uint32    `json:"policy_index"`
-	} `json:"outputs"`
-	Inputs []struct {
-		Kind        InputKind `json:"kind"`
-		TxID        string    `json:"txid"`
-		Output      uint32    `json:"output"`
-		Value       uint64    `json:"value"`
-		PolicyIndex *uint32   `json:"policy_index"`
-	} `json:"inputs"`
-	InputTotal             uint64   `json:"input_total"`
-	Fee                    uint64   `json:"fee"`
-	RemovedFromCirculation uint64   `json:"removed_from_circulation"`
-	ShieldedActivity       []string `json:"shielded_activity"`
-	ExpiryHeight           uint32   `json:"expiry_height"`
-	Planned                []struct {
-		Input       uint32 `json:"input"`
-		PolicyIndex uint32 `json:"policy_index"`
-		PublicKey   string `json:"public_key"`
-		Digest      string `json:"digest"`
-	} `json:"planned"`
-}
-
-func decodeHex(dst []byte, s string) error {
-	b, err := hex.DecodeString(s)
-	if err != nil || len(b) != len(dst) {
-		return fmt.Errorf("pczt: the review holds %q, not %d hex bytes", s, len(dst))
-	}
-	copy(dst, b)
-	return nil
-}
-
 func value[T any](p *T) T {
 	var zero T
 	if p == nil {
@@ -202,7 +161,7 @@ func value[T any](p *T) T {
 
 func decodeReview(raw []byte) (Review, error) {
 	var j reviewJSON
-	if err := json.Unmarshal(raw, &j); err != nil {
+	if err := decodeJSON(raw, &j); err != nil {
 		return Review{}, fmt.Errorf("pczt: decode review: %w", err)
 	}
 	r := Review{
@@ -222,28 +181,17 @@ func decodeReview(raw []byte) (Review, error) {
 			Change:      o.Change,
 		}
 		if o.Commitment != nil {
-			if err := decodeHex(out.Commitment[:], *o.Commitment); err != nil {
-				return Review{}, err
-			}
+			out.Commitment = *o.Commitment
 		}
 		r.Outputs = append(r.Outputs, out)
 	}
 	for _, i := range j.Inputs {
-		in := Input{Kind: i.Kind, Output: i.Output, Value: i.Value, PolicyIndex: i.PolicyIndex}
-		if err := decodeHex(in.TxID[:], i.TxID); err != nil {
-			return Review{}, err
-		}
-		r.Inputs = append(r.Inputs, in)
+		r.Inputs = append(r.Inputs, Input{Kind: i.Kind, TxID: TxID(i.TxID), Output: i.Output,
+			Value: i.Value, PolicyIndex: i.PolicyIndex})
 	}
 	for _, p := range j.Planned {
-		planned := PlannedSignature{Input: p.Input, PolicyIndex: p.PolicyIndex}
-		if err := decodeHex(planned.PublicKey[:], p.PublicKey); err != nil {
-			return Review{}, err
-		}
-		if err := decodeHex(planned.Digest[:], p.Digest); err != nil {
-			return Review{}, err
-		}
-		r.Planned = append(r.Planned, planned)
+		r.Planned = append(r.Planned, PlannedSignature{Input: p.Input, PolicyIndex: p.PolicyIndex,
+			PublicKey: p.PublicKey, Digest: p.Digest})
 	}
 	return r, nil
 }

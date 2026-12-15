@@ -6,7 +6,6 @@ package zcashtx
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -93,54 +92,12 @@ type Transaction struct {
 	Shielded []string
 }
 
-type spentJSON struct {
-	TxID   string `json:"txid"`
-	Output uint32 `json:"output"`
-}
-
-type transactionJSON struct {
-	TxID          string      `json:"txid"`
-	Version       uint32      `json:"version"`
-	LockTime      uint32      `json:"lock_time"`
-	ExpiryHeight  uint32      `json:"expiry_height"`
-	Coinbase      bool        `json:"coinbase"`
-	LegacyInputs  []spentJSON `json:"legacy_inputs"`
-	PqInputs      []spentJSON `json:"pq_inputs"`
-	LegacyOutputs []struct {
-		Index   uint32  `json:"index"`
-		Value   uint64  `json:"value"`
-		Script  string  `json:"script"`
-		Address *string `json:"address"`
-	} `json:"legacy_outputs"`
-	PqOutputs []struct {
-		Index      uint32  `json:"index"`
-		Value      uint64  `json:"value"`
-		Format     uint8   `json:"format"`
-		Scheme     uint8   `json:"scheme"`
-		Commitment string  `json:"commitment"`
-		Address    *string `json:"address"`
-	} `json:"pq_outputs"`
-	Shielded []string `json:"shielded"`
-}
-
-func fixed(dst []byte, s string) error {
-	b, err := hex.DecodeString(s)
-	if err != nil || len(b) != len(dst) {
-		return fmt.Errorf("zcashtx: the description holds %q, not %d hex bytes", s, len(dst))
-	}
-	copy(dst, b)
-	return nil
-}
-
-func outpoints(in []spentJSON) ([]OutPoint, error) {
+func outpoints(in []spentJSON) []OutPoint {
 	out := make([]OutPoint, len(in))
 	for i, s := range in {
-		if err := fixed(out[i].TxID[:], s.TxID); err != nil {
-			return nil, err
-		}
-		out[i].Output = s.Output
+		out[i] = OutPoint{TxID: TxID(s.TxID), Output: s.Output}
 	}
-	return out, nil
+	return out
 }
 
 // Parse parses raw, a transaction of network in the block at height. The height selects
@@ -150,42 +107,30 @@ func Parse(network threshold.Network, height uint32, raw []byte) (Transaction, e
 	if err != nil {
 		return Transaction{}, err
 	}
-	var j transactionJSON
-	if err := json.Unmarshal(description, &j); err != nil {
+	var j parsedJSON
+	if err := decodeJSON(description, &j); err != nil {
 		return Transaction{}, fmt.Errorf("zcashtx: decode description: %w", err)
 	}
 	tx := Transaction{
+		TxID:         TxID(j.TxID),
 		Version:      j.Version,
 		LockTime:     j.LockTime,
 		ExpiryHeight: j.ExpiryHeight,
 		Coinbase:     j.Coinbase,
+		LegacyInputs: outpoints(j.LegacyInputs),
+		PqInputs:     outpoints(j.PqInputs),
 		Shielded:     j.Shielded,
 	}
-	if err := fixed(tx.TxID[:], j.TxID); err != nil {
-		return Transaction{}, err
-	}
-	if tx.LegacyInputs, err = outpoints(j.LegacyInputs); err != nil {
-		return Transaction{}, err
-	}
-	if tx.PqInputs, err = outpoints(j.PqInputs); err != nil {
-		return Transaction{}, err
-	}
 	for _, o := range j.LegacyOutputs {
-		script, err := hex.DecodeString(o.Script)
-		if err != nil {
-			return Transaction{}, fmt.Errorf("zcashtx: decode script: %w", err)
-		}
-		out := LegacyOutput{Index: o.Index, Value: o.Value, Script: script}
+		out := LegacyOutput{Index: o.Index, Value: o.Value, Script: o.Script}
 		if o.Address != nil {
 			out.Address = *o.Address
 		}
 		tx.LegacyOutputs = append(tx.LegacyOutputs, out)
 	}
 	for _, o := range j.PqOutputs {
-		out := PqOutput{Index: o.Index, Value: o.Value, Format: o.Format, Scheme: threshold.Scheme(o.Scheme)}
-		if err := fixed(out.Commitment[:], o.Commitment); err != nil {
-			return Transaction{}, err
-		}
+		out := PqOutput{Index: o.Index, Value: o.Value, Format: o.Format, Scheme: threshold.Scheme(o.Scheme),
+			Commitment: o.Commitment}
 		if o.Address != nil {
 			out.Address = *o.Address
 		}

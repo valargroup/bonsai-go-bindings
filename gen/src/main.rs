@@ -5,6 +5,7 @@
 //! - `ffi/src/abi.rs`: the ABI hash, which the header, the library and Go all carry.
 //! - `ffi/include/valar_bindings.h`: the C header, which cbindgen writes from `ffi/src`.
 //! - `go/internal/ffi/zz_generated.go` and `zz_generated_testing.go`: the Go cgo glue.
+//! - `go/<package>/zz_generated_json.go`: Go types for the JSON that entry points return.
 //!
 //! `make gen` runs `vb-gen`, which rewrites every file that differs. `vb-gen --check`
 //! changes nothing and fails if any file differs, which CI's lint job runs.
@@ -15,6 +16,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 mod abi;
+mod gojson;
 mod golang;
 mod upstream;
 
@@ -22,7 +24,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 /// A file that `vb-gen` writes: its path from the repository root and its contents.
 struct Output {
-    path: &'static str,
+    path: String,
     contents: String,
 }
 
@@ -52,7 +54,8 @@ fn main() -> ExitCode {
 /// Generates every output. Returns whether the files on disk match, after writing them
 /// unless `check` is set.
 fn run(root: &Path, check: bool) -> Result<bool> {
-    let wiped = wiped_inputs(root)?;
+    let config: toml::Table = toml::from_str(&fs::read_to_string(root.join("gen/vb-gen.toml"))?)?;
+    let wiped = wiped_inputs(&config)?;
     let abi = abi::read(&root.join("ffi/src"), &wiped)?;
     let hash = abi.hash(&wiped);
     let lock = fs::read_to_string(root.join("Cargo.lock"))?;
@@ -60,31 +63,44 @@ fn run(root: &Path, check: bool) -> Result<bool> {
     // cbindgen reads the Rust outputs from disk, so they come first.
     let rust = [
         Output {
-            path: "ffi/src/upstream.rs",
+            path: "ffi/src/upstream.rs".into(),
             contents: upstream::rust(&upstream::resolve(&lock)?),
         },
         Output {
-            path: "ffi/src/abi.rs",
+            path: "ffi/src/abi.rs".into(),
             contents: abi_rust(hash),
         },
     ];
     let mut current = sync(root, &rust, check)?;
 
     let (go, go_testing) = golang::files(&abi, hash)?;
-    let rest = [
+    let mut rest = vec![
         Output {
-            path: "ffi/include/valar_bindings.h",
+            path: "ffi/include/valar_bindings.h".into(),
             contents: header(root, &abi)?,
         },
         Output {
-            path: "go/internal/ffi/zz_generated.go",
+            path: "go/internal/ffi/zz_generated.go".into(),
             contents: go,
         },
         Output {
-            path: "go/internal/ffi/zz_generated_testing.go",
+            path: "go/internal/ffi/zz_generated_testing.go".into(),
             contents: go_testing,
         },
     ];
+    let (json_outputs, json_types) = gojson::config(&config)?;
+    let mut used = Vec::new();
+    for output in &json_outputs {
+        let (contents, keys) = gojson::file(root, output, &json_types)?;
+        used.extend(keys);
+        rest.push(Output {
+            path: format!("go/{}/zz_generated_json.go", output.package),
+            contents,
+        });
+    }
+    if let Some(unused) = json_types.keys().find(|k| !used.contains(k)) {
+        return Err(format!("json_types names {unused}, which no JSON output has").into());
+    }
     current &= sync(root, &rest, check)?;
     Ok(!check || current)
 }
@@ -94,7 +110,7 @@ fn run(root: &Path, check: bool) -> Result<bool> {
 fn sync(root: &Path, outputs: &[Output], check: bool) -> Result<bool> {
     let mut current = true;
     for output in outputs {
-        let path = root.join(output.path);
+        let path = root.join(&output.path);
         if fs::read_to_string(&path).ok().as_deref() == Some(output.contents.as_str()) {
             continue;
         }
@@ -114,8 +130,7 @@ fn sync(root: &Path, outputs: &[Output], check: bool) -> Result<bool> {
 
 /// The `*mut [u8; N]` parameters that `gen/vb-gen.toml` lists as inputs that the call
 /// reads and wipes.
-fn wiped_inputs(root: &Path) -> Result<Vec<String>> {
-    let config: toml::Table = toml::from_str(&fs::read_to_string(root.join("gen/vb-gen.toml"))?)?;
+fn wiped_inputs(config: &toml::Table) -> Result<Vec<String>> {
     let list = config
         .get("wiped_inputs")
         .and_then(|v| v.as_array())
