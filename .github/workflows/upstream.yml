@@ -1,0 +1,94 @@
+name: Upstream
+
+# The upstream watcher, scripts/upstream.py. Every hour it looks on crates.io for a newer
+# coherent set of wallet-libraries, Common and Bonsai releases, and opens or updates the
+# bump PR on the branch automation/upstream. It keeps one tracking issue for the releases
+# that the binding cannot take yet, and dispatches the regtest workflow for each new signed
+# Zakura release.
+#
+# GitHub starts no workflow for a pull request that GITHUB_TOKEN opens, and the bump PR
+# needs CI. The watcher therefore acts as a GitHub App, through the variable
+# BINDINGS_APP_CLIENT_ID and the secret BINDINGS_APP_PRIVATE_KEY. Until they exist, every
+# run is a dry run. Auto-merge of routine bumps waits for the variable
+# UPSTREAM_AUTO_MERGE=true.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build and test the bump, but push nothing and change no PR or issue.
+        type: boolean
+        default: false
+      index:
+        description: A sparse index URL, or a directory of index files in this repository.
+        default: https://index.crates.io
+      channel:
+        description: prerelease follows release candidates; stable skips them.
+        type: choice
+        options: [prerelease, stable]
+        default: prerelease
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  crates:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - id: app
+        if: vars.BINDINGS_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BINDINGS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BINDINGS_APP_PRIVATE_KEY }}
+          repositories: bindings
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app.outputs.token || github.token }}
+      - id: plan
+        run: |
+          python3 -I scripts/upstream.py plan --index "$INDEX" --channel "$CHANNEL" > "$RUNNER_TEMP/plan.json"
+          cat "$RUNNER_TEMP/plan.json"
+          python3 -I -c 'import json, sys; print("changed=" + str(json.load(open(sys.argv[1]))["changed"]).lower())' \
+            "$RUNNER_TEMP/plan.json" >> "$GITHUB_OUTPUT"
+        env:
+          INDEX: ${{ inputs.index || 'https://index.crates.io' }}
+          CHANNEL: ${{ inputs.channel || 'prerelease' }}
+      - if: steps.plan.outputs.changed == 'true'
+        uses: Swatinem/rust-cache@v2
+      # A dry run reads with GITHUB_TOKEN and writes nothing.
+      - run: python3 -I scripts/upstream.py apply --plan "$RUNNER_TEMP/plan.json" ${DRY_RUN:+--dry-run}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+          DRY_RUN: ${{ (inputs.dry_run || steps.app.outputs.token == '') && '1' || '' }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          UPSTREAM_AUTO_MERGE: ${{ vars.UPSTREAM_AUTO_MERGE }}
+
+  # A dispatch by GITHUB_TOKEN starts the workflow, unlike a pull request that it opens.
+  zakura:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -I scripts/upstream.py zakura ${DRY_RUN:+--dry-run}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}

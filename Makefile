@@ -35,7 +35,7 @@ release: export AR_$(subst -,_,$(TARGET)) = $(CURDIR)/scripts/zig-ar
 release: export ZIG_TARGET = $(call zig-target,$(TARGET))
 endif
 
-.PHONY: gen dist dist-testing release test test-rust test-go test-cgocheck test-regtest bench lint clean
+.PHONY: gen dist dist-testing release test test-rust test-go test-cgocheck test-regtest bench one-copy lint clean
 
 # vb-gen writes the generated files: the C header and the upstream versions. Run it after
 # changing an entry point or Cargo.lock. Lint fails while a generated file is stale.
@@ -129,7 +129,14 @@ bench: dist dist-testing
 	cd go && PKG_CONFIG_PATH=$(TESTING_PREFIX)/lib/pkgconfig \
 		$(GO) test -count=1 -run '^$$' -bench . -tags vbtesting ./pczt/
 
-lint: dist dist-testing
+# Each zakura-* and zpq-* crate must resolve to one version. With two copies of Bonsai, the
+# binding would build keys with one and Common's signer would verify with the other.
+one-copy:
+	@dups="$$($(CARGO) tree --locked -d -e normal,build --target all --depth 0 --prefix none \
+		| grep -E '^(zakura|zpq)-' | sort -u)"; \
+	if [ -n "$$dups" ]; then echo "two copies of:"; echo "$$dups"; exit 1; fi
+
+lint: dist dist-testing one-copy
 	$(CARGO) run --locked -q -p vb-gen -- --check
 	python3 -I -m unittest discover -s scripts -p 'test_*.py'
 	$(CARGO) fmt --check

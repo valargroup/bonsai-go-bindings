@@ -479,16 +479,32 @@ pub(crate) mod tests {
         bytes
     }
 
+    /// The versions themselves follow Cargo.lock: the generated-file check keeps
+    /// upstream.rs current, and the tripwire bonsai.revision checks the revision.
     #[test]
-    fn version_names_the_crate_and_the_bonsai_revision() {
+    fn version_names_the_crate_and_each_upstream_crate() {
         let mut out = empty();
         // SAFETY: `out` is a valid buffer slot.
         assert_eq!(unsafe { vb_version(&mut out) }, VB_OK);
         assert_eq!(last_error(), "");
         let version = String::from_utf8(take(out)).unwrap();
-        assert!(version.starts_with("valar-bindings 0.1.0 ("), "{version}");
-        assert!(version.contains("zakura-pczt 0.2.0-rc.3"), "{version}");
-        assert!(version.ends_with(", zpq-blake2-160 0.4.0)"), "{version}");
+        let crate_version = concat!("valar-bindings ", env!("CARGO_PKG_VERSION"), " (");
+        assert!(version.starts_with(crate_version), "{version}");
+        assert!(
+            upstream::UPSTREAM
+                .iter()
+                .any(|(name, _)| *name == "zakura-pczt")
+        );
+        for (name, upstream_version) in upstream::UPSTREAM {
+            assert!(
+                version.contains(&format!("{name} {upstream_version}")),
+                "{version}"
+            );
+        }
+        assert!(
+            version.ends_with(&format!(", {BONSAI_REVISION})")),
+            "{version}"
+        );
     }
 
     #[test]
