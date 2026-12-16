@@ -490,11 +490,21 @@ pub(crate) mod tests {
         let version = String::from_utf8(take(out)).unwrap();
         let crate_version = concat!("valar-bindings ", env!("CARGO_PKG_VERSION"), " (");
         assert!(version.starts_with(crate_version), "{version}");
-        assert!(upstream::UPSTREAM.iter().any(|(name, _)| *name == "zakura-pczt"));
+        assert!(
+            upstream::UPSTREAM
+                .iter()
+                .any(|(name, _)| *name == "zakura-pczt")
+        );
         for (name, upstream_version) in upstream::UPSTREAM {
-            assert!(version.contains(&format!("{name} {upstream_version}")), "{version}");
+            assert!(
+                version.contains(&format!("{name} {upstream_version}")),
+                "{version}"
+            );
         }
-        assert!(version.ends_with(&format!(", {BONSAI_REVISION})")), "{version}");
+        assert!(
+            version.ends_with(&format!(", {BONSAI_REVISION})")),
+            "{version}"
+        );
     }
 
     #[test]
