@@ -38,6 +38,14 @@ def run(*cmd, cwd=None, check=True):
     return subprocess.run(cmd, cwd=cwd, text=True, capture_output=True, check=check)
 
 
+def step(*cmd, cwd):
+    """Runs a build step with its stderr merged into stdout, in order, so the end of the
+    log shows the failure."""
+    print("+ " + " ".join(cmd), file=sys.stderr, flush=True)
+    return subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT)
+
+
 def packages(clone):
     """Returns {name: (version, directory)} of the packages in clone's workspace."""
     out = run("cargo", "metadata", "--no-deps", "--format-version", "1",
@@ -60,7 +68,7 @@ def canary(root, workdir):
     """Applies the main branches and tests. Returns (report lines, failed step, log)."""
     locked = upstream.read_lock(root)
     pins = upstream.read_pins(root)
-    report, patches = [], {}
+    report, patches, vectors = [], {}, None
     for name, url in UPSTREAMS.items():
         clone = workdir / name
         run("git", "clone", "--quiet", "--depth", "1", url, str(clone))
@@ -69,6 +77,8 @@ def canary(root, workdir):
         report.append(f"- {name} `main` at {sha[:12]}: "
                       + ", ".join(f"{n} {v}" for n, (v, _) in sorted(found.items())))
         patches.update({n: d for n, (_, d) in found.items()})
+        if "zpq-blake2-160" in found:
+            vectors = Path(found["zpq-blake2-160"][1]) / "vectors"
         moves = {
             crate: (str(pins[crate]), found[crate][0])
             for crate in pins
@@ -79,16 +89,19 @@ def canary(root, workdir):
     workspace = root / "Cargo.toml"
     workspace.write_text(workspace.read_text() + patch_section(patches))
     tracked = [a for crate in sorted(locked) for a in ("-p", crate)]
+    # The Makefile finds Bonsai's vectors in the registry's source directory, which a path
+    # patch replaces.
+    overrides = [f"BONSAI_VECTORS={vectors}"] if vectors else []
     steps = [
         ("cargo update", ["cargo", "update", "--quiet", *tracked]),
         ("make gen", ["make", "gen"]),
         ("make one-copy", ["make", "one-copy"]),
-        ("make test", ["make", "test"]),
+        ("make test", ["make", "test", *overrides]),
     ]
-    for step, cmd in steps:
-        out = run(*cmd, cwd=root, check=False)
+    for name, cmd in steps:
+        out = step(*cmd, cwd=root)
         if out.returncode != 0:
-            return report, step, (out.stdout + out.stderr)[-6000:]
+            return report, name, out.stdout[-6000:]
     return report, None, ""
 
 
