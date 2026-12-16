@@ -422,8 +422,17 @@ pub unsafe extern "C" fn vb_buffer_free(buffer: VbBuffer) {
     bytes.zeroize();
 }
 
-/// Writes the library's version to `out`: the crate version, the commit it was built
-/// from, and the version of each upstream crate, as
+/// The release that `make release` names in VB_RELEASE, without its `v`, or the crate
+/// version outside a release.
+fn release() -> &'static str {
+    option_env!("VB_RELEASE")
+        .and_then(|tag| tag.strip_prefix('v'))
+        .filter(|version| !version.is_empty())
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
+/// Writes the library's version to `out`: the release, or the crate version outside a
+/// release, the commit it was built from, and the version of each upstream crate, as
 /// `valar-bindings <version> (<commit>; <crate> <version>, ...)`.
 ///
 /// # Safety
@@ -438,7 +447,7 @@ pub unsafe extern "C" fn vb_version(out: *mut VbBuffer) -> i32 {
             .collect();
         let version = format!(
             "valar-bindings {} ({}; {})",
-            env!("CARGO_PKG_VERSION"),
+            release(),
             option_env!("VB_COMMIT")
                 .filter(|commit| !commit.is_empty())
                 .unwrap_or("unknown commit"),
@@ -488,8 +497,8 @@ pub(crate) mod tests {
         assert_eq!(unsafe { vb_version(&mut out) }, VB_OK);
         assert_eq!(last_error(), "");
         let version = String::from_utf8(take(out)).unwrap();
-        let crate_version = concat!("valar-bindings ", env!("CARGO_PKG_VERSION"), " (");
-        assert!(version.starts_with(crate_version), "{version}");
+        let release = format!("valar-bindings {} (", release());
+        assert!(version.starts_with(&release), "{version}");
         assert!(
             upstream::UPSTREAM
                 .iter()

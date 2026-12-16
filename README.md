@@ -87,9 +87,23 @@ It acts as a GitHub App, because GitHub starts no CI for a pull request that `GI
 
 `make release TARGET=<Rust target> CROSS=zig` builds a release library for one target into `release/<target>/`, with its header, a relocatable pkg-config file and `SHA256SUMS`. `CROSS=zig` compiles the C code of `secp256k1-sys` with `zig cc`, so one Linux host builds all three supported targets: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-apple-darwin`. Install each Rust target with `rustup target add` first.
 
-The build remaps the source, Cargo home and target directories, so two builds of one commit with the same Rust and zig versions give the same bytes wherever they run. `make dist` and `make release` remove the LLVM bitcode that rustc leaves in the library, with the pinned toolchain's `llvm-objcopy`: `go build` refuses a library with bitcode when the library sits inside the Go module, the module cache or the temp directory. `rust-toolchain.toml` pins Rust, and CI pins zig. CI builds each target twice, from two checkouts at different paths, and compares the hashes.
+The build remaps the source, Cargo home and target directories, and zig's, so two builds of one commit with the same Rust and zig versions give the same bytes wherever they run. `make dist` and `make release` remove the LLVM bitcode that rustc leaves in the library, with the pinned toolchain's `llvm-objcopy`: `go build` refuses a library with bitcode when the library sits inside the Go module, the module cache or the temp directory. `rust-toolchain.toml` pins Rust, and CI pins zig. CI builds each target twice, from two checkouts at different paths, and compares the hashes.
 
 To build against a release, point `PKG_CONFIG_PATH` at `release/<target>/lib/pkgconfig`. A cross build of a Go program also needs a C compiler and linker for the target, such as `CC="zig cc -target aarch64-linux-gnu"`. A macOS link needs the macOS SDK.
+
+## Releases
+
+`.github/workflows/release.yml` releases each push to `main` that changes the library or the Go module. `scripts/release.py` picks the version from the last `vX.Y.Z` tag, with `apidiff` on a checkout of that tag:
+
+- An incompatible Go API change raises the minor version while the major version is 0, and the major version after.
+- An added Go API, or a changed ABI hash, raises the minor version.
+- Anything else raises the patch version.
+
+The run builds each target twice, from two checkouts, and requires the same bytes. It then tags the commit `vX.Y.Z` and `go/vX.Y.Z` and creates a GitHub release with one tarball per target, the header, `SHA256SUMS` of each target's files and `upstream.json`, which lists the toolchain, the ABI hash and every upstream crate's version. The notes list the upstream versions, the changelog sections of the bump PR that the commit merged, and the commits since the last release.
+
+Releases carry no signature. To check one, build the library from its tag with `make release CROSS=zig` and compare it with `SHA256SUMS`. On a checkout of a release tag, `make` puts the tag into `vb_version` and the pkg-config file, as the release did.
+
+A dispatch with `test_tag`, such as `v0.0.0-test.1`, releases the commit as a prerelease under that tag, without a `go/` tag. A pull request that changes the workflow or `scripts/release.py` builds and assembles a release and publishes nothing.
 
 ## Test
 
