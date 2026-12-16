@@ -773,7 +773,8 @@ def marker(body):
 
 
 def sync_pr(gh, plan, result, base, auto_merge):
-    """Opens the bump PR, or updates the open one, to show plan and result."""
+    """Opens the bump PR, or updates the open one, to show plan and result. Returns the
+    PR's number."""
     title, body = pr_title(plan), pr_body(plan, result, base)
     labels = {result.cls} | ({"toolchain"} if result.toolchain else set())
     draft = result.cls == "upstream-break"
@@ -799,6 +800,7 @@ def sync_pr(gh, plan, result, base, auto_merge):
     elif pr is not None:
         # gh fails when auto-merge is already off.
         gh.write("pr", "merge", number, "--disable-auto", check=False)
+    return number
 
 
 def sync_issue(gh, plan):
@@ -849,7 +851,12 @@ def apply(root, plan, gh, auto_merge, identity):
         print(f"would run: git push --force origin {BRANCH}")
     else:
         run("git", "push", "--quiet", "--force", "origin", f"HEAD:refs/heads/{BRANCH}", cwd=root)
-    sync_pr(gh, plan, result, base, auto_merge)
+    number = sync_pr(gh, plan, result, base, auto_merge)
+    # The workflow hands a broken bump to the agent of upstream-fix.yml, when it is on.
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output and result.cls == "upstream-break" and not gh.dry_run:
+        with open(output, "a") as f:
+            f.write(f"break_pr={number}\n")
 
 
 def identity(gh, slug):

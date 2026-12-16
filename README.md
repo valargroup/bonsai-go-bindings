@@ -79,6 +79,8 @@ A newer set updates the open bump PR in place, as does a new commit on `main`. N
 
 The watcher also dispatches the `regtest` workflow for each new signed Zakura release.
 
+With the variable `UPSTREAM_AGENT=true` and the secret `ANTHROPIC_API_KEY`, the watcher hands each `upstream-break` PR to `.github/workflows/upstream-fix.yml`. There Claude Code tries a fix on the bump branch, with the PR's log and changelogs as data and a read-only token. `scripts/fix.py` then refuses any change to the tripwires, the automation, the manifests, the lock file, the toolchain or the Makefile. It runs `make gen` and the Rust tests, commits as the app, pushes, and comments with the agent's summary. The PR stays a draft labelled `upstream-break`, so a fix waits for review. A newer set of releases, or a new commit on `main`, replaces the branch and with it the fix.
+
 It acts as a GitHub App, because GitHub starts no CI for a pull request that `GITHUB_TOKEN` opens. Until the variable `BINDINGS_APP_CLIENT_ID` and the secret `BINDINGS_APP_PRIVATE_KEY` exist, each run is a dry run that prints the bump and the issue in its log. Run it locally with `python3 -I scripts/upstream.py plan`, or `apply --plan <file> --dry-run` in a scratch checkout.
 
 `make one-copy`, part of `make lint`, fails on a second copy of any `zakura-*` or `zpq-*` crate. Dependabot updates every other dependency weekly.

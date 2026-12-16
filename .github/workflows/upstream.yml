@@ -44,6 +44,7 @@ jobs:
   crates:
     runs-on: ubuntu-24.04
     permissions:
+      actions: write
       contents: read
       issues: read
       pull-requests: read
@@ -73,12 +74,20 @@ jobs:
       - if: steps.plan.outputs.changed == 'true'
         uses: Swatinem/rust-cache@v2
       # A dry run reads with GITHUB_TOKEN and writes nothing.
-      - run: python3 -I scripts/upstream.py apply --plan "$RUNNER_TEMP/plan.json" ${DRY_RUN:+--dry-run}
+      - id: apply
+        run: python3 -I scripts/upstream.py apply --plan "$RUNNER_TEMP/plan.json" ${DRY_RUN:+--dry-run}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           DRY_RUN: ${{ (inputs.dry_run || steps.app.outputs.token == '') && '1' || '' }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           UPSTREAM_AUTO_MERGE: ${{ vars.UPSTREAM_AUTO_MERGE }}
+      # track-5: a broken bump goes to the agent in upstream-fix.yml, which is off until
+      # the variable UPSTREAM_AGENT=true. GITHUB_TOKEN's dispatch starts the workflow.
+      - if: steps.apply.outputs.break_pr != '' && vars.UPSTREAM_AGENT == 'true'
+        run: gh workflow run upstream-fix.yml --ref main -f pr="$PR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.apply.outputs.break_pr }}
 
   # A dispatch by GITHUB_TOKEN starts the workflow, unlike a pull request that it opens.
   zakura:

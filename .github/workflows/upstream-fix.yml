@@ -1,0 +1,79 @@
+name: Upstream fix
+
+# track-5. The upstream watcher dispatches this workflow for a bump PR that it labels
+# upstream-break. Claude Code then tries a fix on the bump branch. It is off until the
+# variable UPSTREAM_AGENT=true and the secret ANTHROPIC_API_KEY exist.
+#
+# The agent edits files with a read-only token and a fixed list of tools. A later step,
+# which the agent does not control, refuses any change to upstream-expectations.toml,
+# .github, scripts, the manifests, the lock file, the toolchain or the Makefile. It then
+# runs make gen and the Rust tests, commits as the app and pushes. The PR stays a draft
+# labelled upstream-break, so a fix never merges without review.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the bump PR.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-fix
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fix:
+    if: vars.UPSTREAM_AGENT == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      PR: ${{ inputs.pr }}
+      # The agent writes its summary here; the commit step reads and deletes it.
+      SUMMARY: fix-summary.md
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: automation/upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      - uses: Swatinem/rust-cache@v2
+      - id: prompt
+        run: python3 -I scripts/fix.py prompt --pr "$PR" --summary "$SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # Without --permission-mode, a session with allowed_bots denies every tool that
+      # --allowedTools does not list.
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          allowed_bots: github-actions[bot]
+          prompt: ${{ steps.prompt.outputs.prompt }}
+          claude_args: >-
+            --model claude-opus-5-5
+            --max-turns 60
+            --allowedTools Read,Edit,Write,Glob,Grep,Bash(cargo:*),Bash(make:*),Bash(go:*),Bash(git diff:*),Bash(git status:*)
+      # The app's token exists only after the agent has finished.
+      - id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BINDINGS_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BINDINGS_APP_PRIVATE_KEY }}
+          repositories: bindings
+          permission-contents: write
+          permission-pull-requests: write
+      - run: python3 -I scripts/fix.py commit --pr "$PR" --summary "$SUMMARY"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
