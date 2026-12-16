@@ -114,7 +114,8 @@ test-cgocheck: dist-testing
 		VB_BONSAI_VECTORS=$(BONSAI_VECTORS) $(GO) test -count=1 -tags vbtesting ./...
 
 # A 2-of-3 withdrawal against a real Zakura node on Regtest. Set VB_ZAKURAD to a zakurad
-# binary built from zakura-core/zakura. It is not part of `make test`.
+# binary built from zakura-core/zakura, or fetched with scripts/zakurad.py. It is not part
+# of `make test`; the regtest workflow runs it.
 test-regtest: dist-testing
 	@test -n "$(VB_ZAKURAD)" || { echo "set VB_ZAKURAD to a zakurad binary"; exit 1; }
 	cd go && PKG_CONFIG_PATH=$(TESTING_PREFIX)/lib/pkgconfig VB_ZAKURAD=$(VB_ZAKURAD) \
@@ -130,6 +131,7 @@ bench: dist dist-testing
 
 lint: dist dist-testing
 	$(CARGO) run --locked -q -p vb-gen -- --check
+	python3 -I -m unittest discover -s scripts -p 'test_*.py'
 	$(CARGO) fmt --check
 	$(CARGO) clippy --locked --all-targets --all-features -- -D warnings
 	cd go && test -z "$$(gofmt -l .)"
