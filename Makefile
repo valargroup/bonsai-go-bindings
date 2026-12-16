@@ -9,18 +9,22 @@ CARGO_TARGET_DIR ?= $(CURDIR)/target
 # The Go tests of packages pczt and zcashtx link a library built with the testing feature, which
 # adds fake funding transactions. Releases never include it.
 TESTING_PREFIX ?= $(CARGO_TARGET_DIR)/dist-testing
-VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' ffi/Cargo.toml)
-# vb_version reports the commit it was built from.
+# vb_version reports the commit it was built from and, on a checkout of a release tag, the
+# release. The release workflow sets VB_RELEASE itself, because it tags after it builds.
 VB_COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null)
+VB_RELEASE ?= $(shell git describe --tags --exact-match --match 'v[0-9]*' 2>/dev/null)
+# The release without its v, or the crate's version outside a release.
+VERSION := $(if $(VB_RELEASE),$(patsubst v%,%,$(VB_RELEASE)),$(shell sed -n 's/^version = "\(.*\)"/\1/p' ffi/Cargo.toml))
 # The Bonsai known-answer vectors ship with the zpq-blake2-160 crate.
 BONSAI_VECTORS = $(dir $(shell $(CARGO) metadata --locked --format-version 1 | grep -o '[^"]*/zpq-blake2-160-[^/"]*/Cargo.toml' | head -n 1))vectors
 
-export CARGO_TARGET_DIR VB_COMMIT
+export CARGO_TARGET_DIR VB_COMMIT VB_RELEASE
 
 # `make release TARGET=<Rust target>` builds a release library for one target. rustc and
-# the C compiler remap the source, Cargo home and target directories, so the library does
-# not depend on where they sit: two builds of one commit with the same toolchain give the
-# same bytes. The pkg-config file locates the library relative to itself.
+# the C compiler remap the source, Cargo home and target directories, and zig's, so the
+# library does not depend on where they sit: two builds of one commit with the same
+# toolchain give the same bytes, on any machine. The pkg-config file locates the library
+# relative to itself.
 HOST := $(shell rustc -vV | sed -n 's/^host: //p')
 TARGET ?= $(HOST)
 CARGO_HOME ?= $(HOME)/.cargo
@@ -30,6 +34,8 @@ PATH_MAPS = $(CURDIR)=/src $(CARGO_HOME)=/cargo $(CARGO_TARGET_DIR)=/target
 # C compiler is part of the toolchain: a zig build and a native build differ in bytes.
 zig-target = $(firstword $(subst -, ,$(1)))-$(if $(findstring apple,$(1)),macos,linux-gnu)
 ifeq ($(CROSS),zig)
+# zig compiles against its own libc headers, wherever zig is installed.
+PATH_MAPS += $(shell zig env | sed -n 's/^ *\.lib_dir = "\(.*\)",$$/\1/p')=/zig
 release: export CC_$(subst -,_,$(TARGET)) = $(CURDIR)/scripts/zig-cc
 release: export AR_$(subst -,_,$(TARGET)) = $(CURDIR)/scripts/zig-ar
 release: export ZIG_TARGET = $(call zig-target,$(TARGET))

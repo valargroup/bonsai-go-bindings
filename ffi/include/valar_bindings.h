@@ -179,8 +179,8 @@ const char *vb_last_error(void);
 void vb_buffer_free(vb_buffer buffer);
 
 /**
- * Writes the library's version to `out`: the crate version, the commit it was built
- * from, and the version of each upstream crate, as
+ * Writes the library's version to `out`: the release, or the crate version outside a
+ * release, the commit it was built from, and the version of each upstream crate, as
  * `valar-bindings <version> (<commit>; <crate> <version>, ...)`.
  *
  * # Safety

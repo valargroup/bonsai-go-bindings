@@ -1,0 +1,145 @@
+name: Release
+
+# Releases each push to main that changes the library or the Go module. The run picks the
+# version (scripts/release.py), builds each release library twice from two checkouts and
+# requires the same bytes, then tags the commit vX.Y.Z and go/vX.Y.Z and creates the GitHub
+# release. A tag that GITHUB_TOKEN pushes starts no workflow, so nothing waits for the tags.
+#
+# A dispatch with test_tag, such as v0.0.0-test.1, releases the commit under that tag as a
+# prerelease and pushes no go/ tag. On a pull request that changes this workflow or
+# scripts/release.py, the run builds and assembles the release and publishes nothing.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ffi/**
+      - go/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - Makefile
+      - scripts/zig-*
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release.py
+  workflow_dispatch:
+    inputs:
+      test_tag:
+        description: Release under this prerelease tag, such as v0.0.0-test.1, with no go/ tag. Empty means the next version.
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      go_tag: ${{ steps.version.outputs.go_tag }}
+      base: ${{ steps.version.outputs.base }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.mod
+      - id: version
+        run: |
+          python3 -I scripts/release.py version --changes "$RUNNER_TEMP/changes.md" \
+            ${TEST_TAG:+--test-tag "$TEST_TAG"} | tee -a "$GITHUB_OUTPUT"
+        env:
+          TEST_TAG: ${{ inputs.test_tag }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: changes
+          path: ${{ runner.temp }}/changes.md
+
+  # The same double build as CI's reproducible job, with the release's tag in VB_RELEASE.
+  build:
+    needs: version
+    strategy:
+      fail-fast: true
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, aarch64-apple-darwin]
+    runs-on: ubuntu-24.04
+    env:
+      VB_RELEASE: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: first
+      - uses: actions/checkout@v7
+        with:
+          path: elsewhere/second
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - run: rustup target add ${{ matrix.target }}
+        working-directory: first
+      - run: make release CROSS=zig TARGET=${{ matrix.target }}
+        working-directory: first
+      - run: make release CROSS=zig TARGET=${{ matrix.target }}
+        working-directory: elsewhere/second
+      - run: diff first/release/${{ matrix.target }}/SHA256SUMS elsewhere/second/release/${{ matrix.target }}/SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: valar-bindings-${{ matrix.target }}
+          path: first/release/${{ matrix.target }}
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      GO_TAG: ${{ needs.version.outputs.go_tag }}
+      BASE: ${{ needs.version.outputs.base }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: valar-bindings-*
+          path: ${{ runner.temp }}/artifacts
+      - uses: actions/download-artifact@v7
+        with:
+          name: changes
+          path: ${{ runner.temp }}/changes
+      - run: python3 -I scripts/release.py assemble --artifacts "$RUNNER_TEMP/artifacts" --tag "$TAG" --out "$RUNNER_TEMP/release"
+      - run: |
+          python3 -I scripts/release.py notes --tag "$TAG" --base "$BASE" \
+            --changes "$RUNNER_TEMP/changes/changes.md" --out "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+      - if: github.event_name != 'pull_request'
+        run: |
+          git tag "$TAG" "$GITHUB_SHA"
+          if [ -n "$GO_TAG" ]; then git tag "$GO_TAG" "$GITHUB_SHA"; fi
+          git push origin "$TAG" ${GO_TAG:+"$GO_TAG"}
+          gh release create "$TAG" "$RUNNER_TEMP"/release/* --verify-tag --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" ${PRERELEASE:+--prerelease}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease == 'true' && '1' || '' }}

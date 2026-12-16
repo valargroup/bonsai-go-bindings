@@ -35,7 +35,7 @@ func Revision() (string, error) {
 	return string(revision), err
 }
 
-// LibraryVersion names the linked library: its version, its commit and the version of
+// LibraryVersion names the linked library: its release, its commit and the version of
 // each upstream crate, the Bonsai revision among them.
 func LibraryVersion() (string, error) {
 	version, err := ffi.Version()
