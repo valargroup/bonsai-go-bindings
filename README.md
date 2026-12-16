@@ -74,7 +74,7 @@ go run ./examples/pilot withdraw -dir pilot -rpc http://127.0.0.1:18232/ -cookie
     -to <address> -amount <zatoshis>
 ```
 
-`withdraw` finds the policy's coins through `getaddressutxos`, checks each against its funding transaction with `zcashtx`, and skips coinbase coins that have not matured. Two guardians check the PCZT against the funding, approve only the requested payment and change, and sign. The coordinator finalizes the transaction and sends it with `sendrawtransaction`. The cookie path depends on the node's `rpc.cookie_dir`.
+`withdraw` finds the policy's coins through `getaddressutxos`, checks each against its funding transaction with `zcashtx`, and skips coinbase coins that have not matured. Outside Regtest it skips every coinbase coin and names it on standard error: consensus lets only a transaction without transparent outputs spend a coinbase output, PQ outputs count as transparent, and a withdrawal always has one. Two guardians check the PCZT against the funding, approve only the requested payment and change, and sign. The coordinator finalizes the transaction and sends it with `sendrawtransaction`. The cookie path depends on the node's `rpc.cookie_dir`.
 
 ## Status
 
