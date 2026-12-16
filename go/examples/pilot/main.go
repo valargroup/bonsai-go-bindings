@@ -258,7 +258,8 @@ type coin struct {
 }
 
 // coins returns the policy's coins that the node reports, after checking each against
-// its parsed funding transaction. It leaves out a coinbase output that has not matured.
+// its parsed funding transaction. It leaves out a coinbase output that has not matured, and
+// outside Regtest every coinbase output (see the note at the check).
 func coins(p *threshold.Policy, n *node, tip uint32) ([]coin, error) {
 	start, end := p.DefinedIndices()
 	indexOf := map[string]uint32{}
@@ -303,6 +304,15 @@ func coins(p *threshold.Policy, n *node, tip uint32) ([]coin, error) {
 		i := slices.IndexFunc(tx.PqOutputs, func(o zcashtx.PqOutput) bool { return o.Index == u.OutputIndex })
 		if i < 0 || tx.PqOutputs[i].Commitment != commitment || tx.PqOutputs[i].Value != u.Satoshis {
 			return nil, fmt.Errorf("transaction %s has no output %d that pays %d zatoshis to index %d", u.TxID, u.OutputIndex, u.Satoshis, index)
+		}
+		if tx.Coinbase && p.Network() != threshold.Regtest {
+			// Consensus lets a transaction spend a coinbase output only if it has no
+			// transparent outputs, and PQ outputs count as transparent. A withdrawal always
+			// has one, so outside Regtest, which waives the rule, only a shielding
+			// transaction can spend this coin.
+			fmt.Fprintf(os.Stderr, "skipping coinbase coin %s:%d (%d zatoshis): only a shielding transaction can spend it\n",
+				u.TxID, u.OutputIndex, u.Satoshis)
+			continue
 		}
 		if tx.Coinbase && tip+1-u.Height < coinbaseMaturity {
 			continue

@@ -264,7 +264,8 @@ type Prepared struct {
 // It refuses, with ErrRefused, a PCZT whose claimed coins differ from funding, and a
 // PCZT that asks the guardian's seed to sign for a key other than its own key at a
 // defined index of its accepted policy, or for an input that does not spend the policy's
-// address at that index.
+// address at that index. Outside Regtest, it refuses a PCZT that spends a coinbase
+// output, which no node would accept.
 func Prepare(guardian *threshold.Guardian, pczt []byte, funding [][]byte, targetHeight uint32) (*Prepared, error) {
 	if guardian == nil {
 		return nil, errors.Join(ErrInvalidArgument, errors.New("pczt: nil guardian"))
