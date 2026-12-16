@@ -1,0 +1,20 @@
+# Dependabot updates every dependency except the upstream crates: the upstream watcher
+# (scripts/upstream.py) moves zakura-* and zpq-* crates together, so that one copy of each
+# links.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "zakura-*"
+      - dependency-name: "zpq-*"
+  - package-ecosystem: gomod
+    directory: /go
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

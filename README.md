@@ -62,6 +62,27 @@ Run `make gen` after changing an entry point or `Cargo.lock`, and commit the res
 
 The Bonsai wires matter most. The Go tests read every known answer from the crate's own `kat.json`, so on another Bonsai revision they would pass while every key that a seed derives changed. Change a value only in a reviewed commit; `CODEOWNERS` assigns the file to its owner, and the upstream watcher never edits it.
 
+## Upstream tracking
+
+`.github/workflows/upstream.yml` runs the upstream watcher, `scripts/upstream.py`, every hour. It reads crates.io's index and picks the newest coherent set of releases in this order: wallet-libraries (`zakura-pczt`, `zakura-pq-keys`), the newest Common (`zakura-transparent`, `-primitives`, `-protocol`, `-address`) that wallet-libraries accepts, `zakura-zcash-script`, and the Bonsai crate (`zpq-blake2-160`) that both pin. The crates of one upstream move together, and Common also owns every `zakura-*` crate that `Cargo.lock` holds at Common's version, such as `zakura-orchard`. A set is coherent when every requirement of a chosen crate accepts the version chosen for the required crate, under Cargo's rules for prereleases.
+
+For a new set, the watcher sets the pins in `ffi/Cargo.toml`, runs `cargo update` on the `zakura-*` and `zpq-*` crates only, raises `rust-toolchain.toml` if a crate needs a newer Rust, runs `make gen` and the Rust tests, and commits to the branch `automation/upstream`. It refuses a commit that touches `upstream-expectations.toml` or any file a bump has no reason to change. The bump PR lists the old and new versions, the changelog sections between them, the one-copy check and a class:
+
+| Class | When | What happens |
+|---|---|---|
+| `routine` | The Rust tests pass, no tripwire trips, and only the pins, the lock file, the toolchain and `ffi/src/upstream.rs` change. | With the variable `UPSTREAM_AUTO_MERGE=true`, the watcher turns on auto-merge, and GitHub merges once every required check passes. |
+| `behavior-change` | A tripwire trips, or another generated file changes. | The PR waits for review. |
+| `bonsai-revision` | A `bonsai.*` tripwire trips. | The PR waits until a plan exists for coins at today's keys. |
+| `upstream-break` | `cargo update`, `make gen` or a test other than a tripwire fails. | The PR stays a draft. |
+
+A newer set updates the open bump PR in place, as does a new commit on `main`. Newer releases that no coherent set includes go into one tracking issue, labelled `upstream-waiting`, with the requirement that holds each back. The watcher closes the issue once none is left.
+
+The watcher also dispatches the `regtest` workflow for each new signed Zakura release.
+
+It acts as a GitHub App, because GitHub starts no CI for a pull request that `GITHUB_TOKEN` opens. Until the variable `BINDINGS_APP_CLIENT_ID` and the secret `BINDINGS_APP_PRIVATE_KEY` exist, each run is a dry run that prints the bump and the issue in its log. Run it locally with `python3 -I scripts/upstream.py plan`, or `apply --plan <file> --dry-run` in a scratch checkout.
+
+`make one-copy`, part of `make lint`, fails on a second copy of any `zakura-*` or `zpq-*` crate. Dependabot updates every other dependency weekly.
+
 ## Release libraries
 
 `make release TARGET=<Rust target> CROSS=zig` builds a release library for one target into `release/<target>/`, with its header, a relocatable pkg-config file and `SHA256SUMS`. `CROSS=zig` compiles the C code of `secp256k1-sys` with `zig cc`, so one Linux host builds all three supported targets: `x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu` and `aarch64-apple-darwin`. Install each Rust target with `rustup target add` first.
