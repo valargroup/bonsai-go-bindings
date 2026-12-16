@@ -377,10 +377,16 @@ fn open(
     funding: &[Transaction],
 ) -> Result<Pczt, Error> {
     let pczt = Pczt::parse(bytes, &network, target).map_err(|e| pczt_error("PCZT", e))?;
-    pczt.verify_spent_coins(funding).map_err(|e| {
-        Error::refused(format!(
+    pczt.verify_spent_coins(funding).map_err(|e| match e {
+        // Consensus lets a transaction spend a coinbase output only if it has no
+        // transparent outputs, and PQ outputs count as transparent. Regtest waives the rule.
+        pczt::v3::Error::CoinbaseTransparentOutput => Error::refused(
+            "the PCZT spends a coin of a coinbase transaction, and outside Regtest only a \
+             transaction without transparent or PQ outputs may spend one",
+        ),
+        e => Error::refused(format!(
             "the PCZT's claimed coins do not match the funding transactions: {e:?}"
-        ))
+        )),
     })?;
     Ok(pczt)
 }
@@ -747,7 +753,8 @@ pub unsafe extern "C" fn vb_withdrawal_new(
 ///
 /// It refuses a PCZT that claims the guardian's seed for a key that is not the guardian's
 /// own key at a defined index of its accepted policy, or for an input that does not spend
-/// the policy's address at that index.
+/// the policy's address at that index. Outside Regtest, it refuses a PCZT that spends a
+/// coinbase output, which no node would accept.
 ///
 /// # Safety
 ///
@@ -977,7 +984,7 @@ mod tests {
     use std::ptr;
 
     use super::*;
-    use crate::testing::vb_testing_funding;
+    use crate::testing::{coinbase_funding, vb_testing_funding};
     use crate::tests::{empty, last_error, take};
     use crate::threshold::*;
     use crate::{VB_ERR_REFUSED, VB_OK};
@@ -1260,6 +1267,37 @@ mod tests {
             message.contains("does not spend the policy's address"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn prepare_refuses_a_coinbase_coin_outside_regtest() {
+        let s = setup(1);
+        let funding = coinbase_funding(
+            BlockHeight::from_u32(TARGET - 200),
+            &[(commitment(s.policy, 0), 3_000_000)],
+        )
+        .unwrap();
+        let mut cursor = Cursor::new(&funding);
+        let txid = *Transaction::read(&mut cursor, BranchId::Nu8)
+            .unwrap()
+            .txid()
+            .as_ref();
+        let coins = [VbCoin {
+            txid,
+            value: 3_000_000,
+            output: 0,
+            policy_index: 0,
+        }];
+        let pczt = withdrawal(
+            s.policy,
+            &coins,
+            &[("tmEZhbWHTpdKMw5it8YDspUXSMGQyFwovpU", 1_000_000)],
+            0,
+        )
+        .unwrap();
+        let (rc, message) = prepare(s.guardians[0], &pczt, &[funding]).unwrap_err();
+        assert_eq!(rc, VB_ERR_REFUSED, "{message}");
+        assert!(message.contains("coinbase"), "{message}");
     }
 
     #[test]

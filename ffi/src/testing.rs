@@ -11,11 +11,15 @@ use transparent::{
     bundle::{self, OutPoint, TxOut},
     pq::ParameterSet,
 };
+#[cfg(test)]
+use zcash_primitives::transaction::v7::{CoinbaseBundle, PqParts, PqTxOut, V7Fields};
 use zcash_primitives::transaction::{
     Authorized, TransactionData, TxVersion,
     builder::{BuildConfig, Builder, BundlePadding},
     fees::zip317,
 };
+#[cfg(test)]
+use zcash_protocol::value::ZatBalance;
 use zcash_protocol::{
     consensus::{BlockHeight, BranchId},
     value::Zatoshis,
@@ -107,6 +111,52 @@ fn funding(
         .map_err(|e| fail(&e))?
         .extract()
         .map_err(|e| fail(&e))?;
+    let mut raw = Vec::new();
+    tx.write(&mut raw).expect("writing to a vector succeeds");
+    Ok(raw)
+}
+
+/// A v7 coinbase transaction for the block at `height` whose PQ output `i` pays
+/// `outputs[i].1` to the commitment `outputs[i].0`, with no lockbox deposit. Output `i` has
+/// outpoint index `i`. Only the Rust tests use it.
+#[cfg(test)]
+pub(crate) fn coinbase_funding(
+    height: BlockHeight,
+    outputs: &[([u8; 32], u64)],
+) -> Result<Vec<u8>, Error> {
+    let fail = |e: &dyn std::fmt::Debug| Error::invalid_argument(format!("{e:?}"));
+    let paid: u64 = outputs.iter().map(|&(_, value)| value).sum();
+    let subsidy = Zatoshis::from_u64(paid).map_err(|e| fail(&e))?;
+    let mut fields = V7Fields::default();
+    fields.coinbase_bundle =
+        Some(CoinbaseBundle::new(height, subsidy, vec![], vec![], None).map_err(|e| fail(&e))?);
+    let paid = i64::try_from(paid).map_err(|e| fail(&e))?;
+    fields.value_deltas.coinbase = ZatBalance::from_i64(paid).map_err(|e| fail(&e))?;
+    fields.value_deltas.transparent = ZatBalance::from_i64(-paid).map_err(|e| fail(&e))?;
+    let outputs = outputs
+        .iter()
+        .map(|&(commitment, value)| {
+            Ok(PqTxOut::new(
+                Zatoshis::from_u64(value).map_err(|e| fail(&e))?,
+                ParameterSet::Bonsai,
+                commitment,
+            ))
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    let tx = TransactionData::<Authorized>::from_parts_v7_with_pq(
+        BranchId::Nu8,
+        0,
+        height,
+        None,
+        None,
+        None,
+        None,
+        fields,
+        Some(PqParts::from_parts(vec![], outputs)),
+    )
+    .map_err(|e| fail(&e))?
+    .freeze()
+    .map_err(|e| fail(&e))?;
     let mut raw = Vec::new();
     tx.write(&mut raw).expect("writing to a vector succeeds");
     Ok(raw)
